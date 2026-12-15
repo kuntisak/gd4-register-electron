@@ -112,4 +112,14 @@ export class OrderService {
     return this.http.post(url, body);
   }
 
+  /** Next prescription of today waiting for registration at this computer. */
+  getNextRegister(computerName: string): Observable<any> {
+    return this.http.post(`${this.baseUrl}/packagemaster/order/firstzone`, { computername: computerName });
+  }
+
+  /** Waiting / total counters for this computer. */
+  getRegisterCounts(computerName: string): Observable<any> {
+    return this.http.post(`${this.baseUrl}/packagemaster/countzone`, { computername: computerName });
+  }
+
 }

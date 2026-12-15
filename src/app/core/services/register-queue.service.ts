@@ -1,0 +1,101 @@
+import { Injectable, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { OrderService } from './order.service';
+import { PrintService } from './print.service';
+import { SettingsService } from './settings.service';
+import { ElectronService } from './electron/electron.service';
+import { JsondbService } from './jsondb.service';
+import { PrintLog } from '../register/print-log';
+import { nextToPrint } from '../register/queue-poller';
+import { SequentialRunner } from '../register/sequential-runner';
+
+export interface QueueCounts { waiting: number; total: number; stickers: number; }
+
+@Injectable({ providedIn: 'root' })
+export class RegisterQueueService {
+  private order = inject(OrderService);
+  private print = inject(PrintService);
+  private settings = inject(SettingsService);
+  private electron = inject(ElectronService);
+  private log = new PrintLog(inject(JsondbService));
+  private runner = new SequentialRunner();
+  private logLoaded: Promise<void> | null = null;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private polling = false;
+  private inFlight = new Set<string>();
+
+  readonly offline = signal(false);
+  readonly autoOn = signal(this.settings.settings().autoReceive);
+  readonly counts = signal<QueueCounts>({ waiting: 0, total: 0, stickers: 0 });
+
+  start(): void {
+    if (this.timer) return;
+    const ms = Math.max(1, this.settings.settings().pollSeconds) * 1000;
+    this.timer = setInterval(() => void this.refresh(), ms);
+    void this.refresh();
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  setAuto(on: boolean): void {
+    this.autoOn.set(on);
+  }
+
+  addStickers(n: number): void {
+    this.counts.update(c => ({ ...c, stickers: c.stickers + n }));
+    void this.ensureLog().then(() => this.log.addStickers(n));
+  }
+
+  private ensureLog(): Promise<void> {
+    return (this.logLoaded ??= this.log.load());
+  }
+
+  async refresh(): Promise<void> {
+    if (this.polling) return;
+    this.polling = true;
+    try {
+      await this.ensureLog();
+      const name = this.electron.computerName;
+      const [next, counts] = await Promise.all([
+        firstValueFrom(this.order.getNextRegister(name)),
+        firstValueFrom(this.order.getRegisterCounts(name)),
+      ]);
+      this.offline.set(false);
+      const row = counts?.data?.[0];
+      this.counts.set({
+        waiting: Number(row?.jobscount) || 0,
+        total: Number(row?.jobstotal) || 0,
+        stickers: this.log.stickersToday(),
+      });
+      if (this.autoOn()) {
+        const rx = nextToPrint(next?.status === 200 ? next.data?.[0] ?? null : null,
+          new Set([...this.log.printedIds(), ...this.inFlight]));
+        if (rx) this.enqueuePrint(rx);
+      }
+    } catch (e) {
+      console.warn('RegisterQueueService: poll failed', e);
+      this.offline.set(true);
+    } finally {
+      this.polling = false;
+    }
+  }
+
+  private enqueuePrint(rx: any): void {
+    const id = String(rx._id);
+    this.inFlight.add(id);
+    this.runner.enqueue(async () => {
+      try {
+        const res = await this.print.printGuideSheet(rx);
+        if (res?.success) await this.log.markPrinted(id);
+        else console.warn('RegisterQueueService: guide sheet print failed', res?.error);
+      } catch (e) {
+        console.warn('RegisterQueueService: guide sheet print failed', e);
+      } finally {
+        this.inFlight.delete(id);
+      }
+    });
+  }
+}

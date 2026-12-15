@@ -1,0 +1,206 @@
+import { TestBed } from '@angular/core/testing';
+import { Observable, of, throwError } from 'rxjs';
+import { RegisterQueueService } from './register-queue.service';
+import { OrderService } from './order.service';
+import { PrintService } from './print.service';
+import { JsondbService } from './jsondb.service';
+import { SettingsService } from './settings.service';
+import { ElectronService } from './electron/electron.service';
+import { PRINTLOG_FILE } from '../register/print-log';
+
+const rx = { _id: 'rx1', packagemaster: [] };
+const hit = (r: any) => of({ status: 200, data: [r] });
+const empty = of({ status: 201, data: [] });
+const counts = (w: number, t: number) => of({ status: 200, data: [{ jobscount: w, jobstotal: t }] });
+
+describe('RegisterQueueService', () => {
+  let order: { getNextRegister: any; getRegisterCounts: any };
+  let print: { printGuideSheet: any };
+  let files: Record<string, any>;
+  let db: any;
+  let svc: RegisterQueueService;
+  let autoReceive: boolean;
+
+  function make() {
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: OrderService, useValue: order },
+        { provide: PrintService, useValue: print },
+        { provide: JsondbService, useValue: db },
+        { provide: SettingsService, useValue: { settings: () => ({ pollSeconds: 10, autoReceive }) } },
+        { provide: ElectronService, useValue: { computerName: 'PC1' } },
+      ],
+    });
+    svc = TestBed.inject(RegisterQueueService);
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    autoReceive = true;
+    files = {};
+    db = {
+      init: async () => {},
+      readdata: async (f: string) => files[f] ?? null,
+      writedataOrThrow: async (f: string, d: any) => { files[f] = JSON.parse(JSON.stringify(d)); },
+    };
+    order = {
+      getNextRegister: vi.fn(() => hit(rx)),
+      getRegisterCounts: vi.fn(() => counts(3, 9)),
+    };
+    print = { printGuideSheet: vi.fn(async () => ({ success: true })) };
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => { svc?.stop(); vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  const flush = () => vi.advanceTimersByTimeAsync(0);
+
+  it('(a) first poll prints once and records the _id; sends computername', async () => {
+    make();
+    await svc.refresh(); await flush();
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
+    expect(print.printGuideSheet.mock.calls[0][0]).toBe(rx);
+    expect(order.getNextRegister).toHaveBeenCalledWith('PC1');
+    expect(order.getRegisterCounts).toHaveBeenCalledWith('PC1');
+    expect(svc.counts()).toEqual({ waiting: 3, total: 9, stickers: 0 });
+    const day = Object.values<any>(files[PRINTLOG_FILE])[0];
+    expect(day.guides).toEqual(['rx1']);
+  });
+
+  it('(b) the same rx on later polls is not printed again', async () => {
+    make();
+    for (let i = 0; i < 3; i++) { await svc.refresh(); await flush(); }
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
+  });
+
+  it('a slow print is not enqueued twice by polls meanwhile', async () => {
+    let done!: (v: any) => void;
+    print.printGuideSheet = vi.fn(() => new Promise(r => { done = r; }));
+    make();
+    await svc.refresh(); await flush();
+    await svc.refresh(); await flush();
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
+    done({ success: true }); await flush();
+    await svc.refresh(); await flush();
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
+  });
+
+  it('(c) failed print is not recorded, retried next poll, printed once in total after success', async () => {
+    print.printGuideSheet = vi.fn()
+      .mockResolvedValueOnce({ success: false, error: 'printer off' })
+      .mockResolvedValue({ success: true });
+    make();
+    await svc.refresh(); await flush();
+    expect(files[PRINTLOG_FILE]).toBeUndefined();
+    await svc.refresh(); await flush();
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(2);
+    await svc.refresh(); await flush();
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(2);
+    expect(Object.values<any>(files[PRINTLOG_FILE])[0].guides).toEqual(['rx1']);
+  });
+
+  it('(c2) a rejected print also retries', async () => {
+    print.printGuideSheet = vi.fn()
+      .mockRejectedValueOnce(new Error('x'))
+      .mockResolvedValue({ success: true });
+    make();
+    await svc.refresh(); await flush();
+    await svc.refresh(); await flush();
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(2);
+  });
+
+  it('(d) HTTP error -> offline, counters unchanged; recovers', async () => {
+    order.getNextRegister = vi.fn(() => empty);
+    make();
+    await svc.refresh();
+    expect(svc.counts().waiting).toBe(3);
+    order.getNextRegister = vi.fn(() => throwError(() => new Error('down')));
+    order.getRegisterCounts = vi.fn(() => counts(99, 99));
+    await svc.refresh();
+    expect(svc.offline()).toBe(true);
+    expect(svc.counts()).toEqual({ waiting: 3, total: 9, stickers: 0 });
+    order.getNextRegister = vi.fn(() => empty);
+    await svc.refresh();
+    expect(svc.offline()).toBe(false);
+    expect(svc.counts().waiting).toBe(99);
+  });
+
+  it('(e) setAuto(false): counters update, nothing prints; running print finishes', async () => {
+    let done!: (v: any) => void;
+    print.printGuideSheet = vi.fn(() => new Promise(r => { done = r; }));
+    make();
+    await svc.refresh(); await flush();
+    svc.setAuto(false);
+    order.getNextRegister = vi.fn(() => hit({ _id: 'rx2' }));
+    order.getRegisterCounts = vi.fn(() => counts(1, 2));
+    await svc.refresh(); await flush();
+    expect(svc.counts().waiting).toBe(1);
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
+    done({ success: true }); await flush();
+    expect(Object.values<any>(files[PRINTLOG_FILE])[0].guides).toEqual(['rx1']);
+    svc.setAuto(true);
+    await svc.refresh(); await flush();
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(2);
+  });
+
+  it('autoOn starts from settings.autoReceive', () => {
+    autoReceive = false;
+    make();
+    expect(svc.autoOn()).toBe(false);
+  });
+
+  it('(f) status 201 -> nothing printed, no error', async () => {
+    order.getNextRegister = vi.fn(() => empty);
+    make();
+    await svc.refresh(); await flush();
+    expect(print.printGuideSheet).not.toHaveBeenCalled();
+    expect(svc.offline()).toBe(false);
+  });
+
+  it('start() is idempotent, polls every pollSeconds, stop() clears the timer', async () => {
+    order.getNextRegister = vi.fn(() => empty);
+    make();
+    svc.start(); svc.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(order.getNextRegister).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(order.getNextRegister).toHaveBeenCalledTimes(2);
+    svc.stop();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(order.getNextRegister).toHaveBeenCalledTimes(2);
+  });
+
+  it('never starts a poll while the previous one is running', async () => {
+    let release!: (v: any) => void;
+    order.getNextRegister = vi.fn(() => new Observable((s: any) => { release = (v) => { s.next(v); s.complete(); }; }));
+    make();
+    const p1 = svc.refresh();
+    await flush();
+    await svc.refresh();
+    expect(order.getNextRegister).toHaveBeenCalledTimes(1);
+    release({ status: 201, data: [] });
+    await p1;
+  });
+
+  it('keeps working when the print log cannot be read or written', async () => {
+    db.readdata = async () => { throw new Error('nope'); };
+    db.writedataOrThrow = async () => { throw new Error('ro'); };
+    make();
+    await svc.refresh(); await flush();
+    await svc.refresh(); await flush();
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
+    expect(svc.offline()).toBe(false);
+  });
+
+  it('addStickers adds to the counter and persists; old days pruned on load', async () => {
+    const d = (n: number) => { const x = new Date(); x.setDate(x.getDate() - n); const p = (v: number) => String(v).padStart(2, '0'); return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}`; };
+    files[PRINTLOG_FILE] = { [d(5)]: { guides: ['old'], stickers: 4 }, [d(0)]: { guides: ['rx1'], stickers: 2 } };
+    make();
+    await svc.refresh(); await flush();
+    expect(print.printGuideSheet).not.toHaveBeenCalled();
+    expect(svc.counts().stickers).toBe(2);
+    svc.addStickers(3); await flush();
+    expect(svc.counts().stickers).toBe(5);
+    expect(Object.keys(files[PRINTLOG_FILE])).toEqual([d(0)]);
+    expect(files[PRINTLOG_FILE][d(0)].stickers).toBe(5);
+  });
+});

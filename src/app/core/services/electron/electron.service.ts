@@ -60,6 +60,15 @@ export class ElectronService {
     return !!(window && window.process && window.process.type);
   }
 
+  /** This computer's name (os.hostname()); 'UNKNOWN' outside Electron. */
+  get computerName(): string {
+    try {
+      return this.os?.hostname() || 'UNKNOWN';
+    } catch {
+      return 'UNKNOWN';
+    }
+  }
+
   require(module: string): any {
     return (window as any).require(module);
   }
