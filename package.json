@@ -167,7 +167,7 @@
       "oneClick": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "deleteAppDataOnUninstall": true,
+      "deleteAppDataOnUninstall": false,
       "uninstallDisplayName": "Gd4-Register-Electron"
     }
   }

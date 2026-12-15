@@ -34,7 +34,7 @@ At start the program reads `<updateUrl>/version.json`; if the version is newer i
 
 ## Where settings and data live
 
-Everything is stored as JSON in Electron's **userData** folder, on Windows `%APPDATA%\Gd4-Register-Electron\`:
+Everything is stored as JSON in Electron's **userData** folder, which is named after the app name. The packaged `app/package.json` has `name` `gd4-register-electron` and no `productName`, so on Windows this is `%APPDATA%\gd4-register-electron\`:
 
 | File | Content |
 |---|---|
@@ -42,7 +42,7 @@ Everything is stored as JSON in Electron's **userData** folder, on Windows `%APP
 | `register-history.json` | local history (History button) |
 | `register-printlog.json` | guide sheets already printed today / sticker counter |
 
-A missing or corrupt settings file falls back to the defaults (server `http://192.168.34.246:6426`). `npm start` outside Electron uses `./DB` instead.
+Settings are kept on uninstall (`nsis.deleteAppDataOnUninstall: false`); delete the folder manually to reset. A missing or corrupt settings file falls back to the defaults (server `http://192.168.34.246:6426`). `npm start` outside Electron uses `./DB` instead.
 
 ## Settings page (⚙ in the header)
 

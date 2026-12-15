@@ -116,6 +116,22 @@ describe('export / import', () => {
     }
   });
 
+  it('drops unknown keys and a __proto__ key; Object.prototype untouched', () => {
+    const text = '{"__proto__":{"polluted":1},"evil":1,"serverUrl":"http://x",'
+      + '"sticker":{"template":"","__proto__":{"polluted":2},"extra":3},'
+      + '"guide":{"template":"","constructor":{"prototype":{"polluted":3}}}}';
+    const r = parseTemplatesImport(text);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(Object.keys(r).sort()).toEqual(['guide', 'ok', 'sticker']);
+      expect(Object.keys(r.sticker).sort()).toEqual(['copies', 'heightMm', 'printer', 'template', 'widthMm']);
+      expect(Object.keys(r.guide).sort()).toEqual(['copies', 'heightMm', 'printer', 'template', 'widthMm']);
+      expect((r.sticker as any).polluted).toBeUndefined();
+    }
+    expect(({} as any).polluted).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(Object.prototype, 'polluted')).toBe(false);
+  });
+
   it('clamps imported widths and copies, keeps a template of "" as default', () => {
     const r = parseTemplatesImport(JSON.stringify({
       sticker: { printer: 'X', widthMm: 5000, heightMm: 100, copies: 99, template: '' },
