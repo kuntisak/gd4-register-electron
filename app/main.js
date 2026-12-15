@@ -127,8 +127,12 @@ else {
             const printWin = new electron_1.BrowserWindow({
                 show: false,
                 webPreferences: {
-                    nodeIntegration: true,
-                    contextIsolation: false,
+                    // Renders user-editable template HTML: no Node, isolated, sandboxed. JavaScript stays
+                    // enabled only so the main process can measure auto height with executeJavaScript;
+                    // page scripts are stripped by sanitizeHtml and blocked by the document CSP.
+                    nodeIntegration: false,
+                    contextIsolation: true,
+                    sandbox: true,
                 }
             });
             try {
@@ -136,7 +140,13 @@ else {
                 return new Promise((resolve) => __awaiter(void 0, void 0, void 0, function* () {
                     try {
                         const width = (options === null || options === void 0 ? void 0 : options.width) || 2.3;
-                        const height = (options === null || options === void 0 ? void 0 : options.height) || 2.3;
+                        let height = (options === null || options === void 0 ? void 0 : options.height) || 2.3;
+                        if (options === null || options === void 0 ? void 0 : options.autoHeight) {
+                            // Continuous roll: measure the rendered content (page scripts are stripped and CSP-blocked).
+                            // body, not documentElement: documentElement.scrollHeight never drops below the window height.
+                            const px = Number(yield printWin.webContents.executeJavaScript('Math.ceil(document.body.getBoundingClientRect().height)'));
+                            height = Math.max(2, (Number.isFinite(px) ? px : 0) / 96);
+                        }
                         const pdfData = yield printWin.webContents.printToPDF({
                             pageSize: { width, height },
                             printBackground: true,
@@ -212,8 +222,11 @@ else {
                 show: true,
                 title: 'Print Preview',
                 webPreferences: {
-                    nodeIntegration: true,
-                    contextIsolation: false,
+                    // Renders user-editable template HTML: no Node, isolated, sandboxed, no JavaScript.
+                    nodeIntegration: false,
+                    contextIsolation: true,
+                    sandbox: true,
+                    javascript: false,
                 }
             });
             try {

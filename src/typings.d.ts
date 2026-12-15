@@ -10,3 +10,4 @@ interface Window {
 
 // Allow importing 'qrcode' package without types
 declare module 'qrcode';
+declare module 'qrcode/lib/browser';

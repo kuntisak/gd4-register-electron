@@ -1,0 +1,132 @@
+import normalGolden from './__fixtures__/sticker-golden/normal.html' with { loader: 'text' };
+import multilineGolden from './__fixtures__/sticker-golden/multiline.html' with { loader: 'text' };
+import rduGolden from './__fixtures__/sticker-golden/rdu.html' with { loader: 'text' };
+import { sampleRx, STICKER_FIXTURES } from './__fixtures__/sample-rx';
+import { buildGuideContext, buildStickerContext, buildStickerDocumentContext, codeImages, stickerLines } from './print-context';
+import { compileTemplate } from './template-engine';
+import { sanitizeHtml } from './sanitize';
+import { DEFAULT_GUIDE_TEMPLATE, DEFAULT_STICKER_TEMPLATE } from './default-templates';
+
+const NOW = new Date(2026, 11, 15, 11, 31, 51);
+/** Same normalisation the golden files were written with. */
+const norm = (s: string) => s.replace(/\s+/g, ' ').replace(/\s*</g, '<').replace(/>\s*/g, '>').trim();
+const render = (src: string, ctx: object) => {
+  const t = compileTemplate(src);
+  if (!t.ok) throw new Error(t.error);
+  return t.render(ctx);
+};
+
+describe('print context (real generators)', () => {
+  it('guide context has a QR data URL and an SVG barcode of the prescription _id', async () => {
+    const rx = sampleRx();
+    const ctx = await buildGuideContext(rx, NOW);
+    expect(ctx.qrDataUrl).toMatch(/^data:image\/png;base64,.{100,}/);
+    expect(ctx.barcodeSvg).toMatch(/^<svg[\s\S]*<rect[\s\S]*<\/svg>$/);
+    expect(ctx.barcodeValue).toBe(rx._id);
+  });
+});
+
+describe('print context (stubbed QR)', () => {
+  const realQr = codeImages.qr;
+  beforeEach(() => {
+    codeImages.qr = async (t: string) => 'data:image/png;base64,QRSTUB-' + encodeURIComponent(t);
+  });
+  afterEach(() => {
+    codeImages.qr = realQr;
+  });
+
+  it('maps the fixture fields for the guide sheet', async () => {
+    const ctx = await buildGuideContext(sampleRx(), NOW);
+    expect(ctx.prescriptionno).toBe('202601059999-1');
+    expect(ctx.patientname).toBe('นายทดสอบ ระบบ');
+    expect(ctx.hn).toBe('0000001');
+    expect(ctx.vn).toBe('9999');
+    expect(ctx.qn).toBe('Z 999');
+    expect(ctx.doctorouttypedesc).toBe('ตรวจเสร็จและรับยากลับบ้าน');
+    expect(ctx.age).toBe('40Y 0M 13D');
+    expect(ctx.weight).toBe('60');
+    expect(ctx.zone).toBe('LED-B1');
+    expect(ctx.printTime).toBe('11:31:51');
+    expect(ctx.genDate).toBe('05/01/2569');
+    expect(ctx.labs).toContain('INR 1.0 (2026-01-01)');
+    expect(ctx.labs).toContain(' || ');
+    expect(ctx.drugs.length).toBe(2);
+    const row = ctx.drugs.find(d => d.orderitemcode === '1110150')!;
+    expect(row).toMatchObject({ shelfzone: 'LED-B1', shelfname: '304', orderqty: '30', orderunitcode: 'TAB' });
+    expect(row.usage).toBe('รับประทาน ครั้งละ ครึ่ง เม็ด วันละ 1 ครั้ง หลังอาหารเช้า');
+  });
+
+  it('guide usage appends the freetext5 dose note; ">" is escaped by the template, not the context', async () => {
+    const rx = sampleRx();
+    rx.drugs.find((d: any) => d.orderitemcode === '1110150').freetext5 = 'X 1.0 10>>12 mg/wk';
+    const ctx = await buildGuideContext(rx, NOW);
+    expect(ctx.drugs.find(d => d.orderitemcode === '1110150')!.usage).toBe('รับประทาน ครั้งละ ครึ่ง เม็ด วันละ 1 ครั้ง หลังอาหารเช้า X 1.0 10>>12 mg/wk');
+    expect(render(DEFAULT_GUIDE_TEMPLATE, ctx)).toContain('10&gt;&gt;12 mg/wk');
+  });
+
+  it('missing optional data gives empty strings; 40 drugs all present; raw values untouched', async () => {
+    const rx = sampleRx();
+    delete rx.labs;
+    rx.weight = null;
+    delete rx.height;
+    delete rx.patientdob;
+    rx.expressmed = null;
+    const base = rx.packagemaster[0];
+    rx.packagemaster = Array.from({ length: 40 }, (_, i) => ({
+      ...base,
+      itemkeyid: 'k' + i,
+      orderitemcode: 'C' + i,
+      orderitemname: i === 0 ? 'A<B & "C" ' + 'ยาชื่อยาวมาก'.repeat(20) : 'Drug ' + i,
+    }));
+    const ctx = await buildGuideContext(rx, NOW);
+    expect(ctx.labs).toBe('');
+    expect(ctx.weight).toBe('');
+    expect(ctx.height).toBe('');
+    expect(ctx.age).toBe('');
+    expect(ctx.isExpress).toBe(false);
+    expect(ctx.drugs.length).toBe(40);
+    expect(ctx.drugs[0].orderitemname.startsWith('A<B & "C"')).toBe(true);
+    expect(ctx.drugs[39].orderitemname).toBe('Drug 39');
+    expect(ctx.drugs[1].usage).toBe('');
+
+    const html = render(DEFAULT_GUIDE_TEMPLATE, ctx);
+    expect(html).toContain('A&lt;B &amp; &quot;C&quot;');
+    expect(html).not.toContain('A<B');
+    for (let i = 1; i < 40; i++) expect(html).toContain('>Drug ' + i + '<');
+    expect(html).not.toMatch(/undefined|null|NaN/);
+  });
+
+  it('default guide template shows the header, prescription, patient, drugs, QR and barcode', async () => {
+    const rx = sampleRx();
+    const html = render(DEFAULT_GUIDE_TEMPLATE, await buildGuideContext(rx, NOW));
+    expect(html).toContain('โรงพยาบาลนครพิงค์');
+    expect(html).toContain('202601059999-1');
+    expect(html).toContain('นายทดสอบ ระบบ');
+    expect(html).toContain('0000001');
+    for (const p of rx.packagemaster) expect(html).toContain(p.orderitemname.replace(/"/g, '&quot;'));
+    expect(html).toContain('<img src="data:image/png;base64,QRSTUB-' + rx._id + '"');
+    expect(html).toContain('<svg');
+    expect(html).not.toMatch(/undefined|null/);
+    // The QR image and barcode survive sanitising.
+    const clean = sanitizeHtml(html);
+    expect(clean).toContain('<img src="data:image/png;base64,QRSTUB-' + rx._id + '"');
+    expect(clean).toContain('<svg');
+    expect(clean).toContain('<rect');
+  });
+
+  const goldens: Record<string, string> = { normal: normalGolden, multiline: multilineGolden, rdu: rduGolden };
+  for (const name of Object.keys(STICKER_FIXTURES) as (keyof typeof STICKER_FIXTURES)[]) {
+    it(`default sticker template equals today's LED sticker: ${name}`, async () => {
+      const { rx, drug } = STICKER_FIXTURES[name]();
+      const labels = await Promise.all(stickerLines(drug).map(line => buildStickerContext(rx, drug, line, NOW)));
+      const html = render(DEFAULT_STICKER_TEMPLATE, buildStickerDocumentContext(labels));
+      expect(norm(html)).toBe(norm(goldens[name]));
+    });
+  }
+
+  it('sticker context never yields undefined text for a bare drug', async () => {
+    const labels = [await buildStickerContext({}, {}, {}, NOW)];
+    const html = render(DEFAULT_STICKER_TEMPLATE, buildStickerDocumentContext(labels));
+    expect(html).not.toMatch(/undefined|null/);
+  });
+});

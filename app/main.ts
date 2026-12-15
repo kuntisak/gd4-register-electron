@@ -119,14 +119,18 @@ if (!gotTheLock) {
     ipcMain.on('app:shutdown', () => runPowerCommand('shutdown'));
     ipcMain.on('app:restart', () => runPowerCommand('restart'));
 
-    ipcMain.handle('print-silent', async (event, htmlContentContent: string, deviceName = '', options?: { width: number; height: number }) => {
+    ipcMain.handle('print-silent', async (event, htmlContentContent: string, deviceName = '', options?: { width: number; height: number; autoHeight?: boolean }) => {
       if (!win) return { success: false, error: 'Main window not available' };
 
       const printWin = new BrowserWindow({
         show: false,
         webPreferences: {
-          nodeIntegration: true,
-          contextIsolation: false,
+          // Renders user-editable template HTML: no Node, isolated, sandboxed. JavaScript stays
+          // enabled only so the main process can measure auto height with executeJavaScript;
+          // page scripts are stripped by sanitizeHtml and blocked by the document CSP.
+          nodeIntegration: false,
+          contextIsolation: true,
+          sandbox: true,
         }
       });
 
@@ -136,7 +140,13 @@ if (!gotTheLock) {
         return new Promise(async (resolve) => {
           try {
             const width = options?.width || 2.3;
-            const height = options?.height || 2.3;
+            let height = options?.height || 2.3;
+            if (options?.autoHeight) {
+              // Continuous roll: measure the rendered content (page scripts are stripped and CSP-blocked).
+              // body, not documentElement: documentElement.scrollHeight never drops below the window height.
+              const px = Number(await printWin.webContents.executeJavaScript('Math.ceil(document.body.getBoundingClientRect().height)'));
+              height = Math.max(2, (Number.isFinite(px) ? px : 0) / 96);
+            }
             const pdfData = await printWin.webContents.printToPDF({
               pageSize: { width, height },
               printBackground: true,
@@ -213,8 +223,11 @@ if (!gotTheLock) {
         show: true,
         title: 'Print Preview',
         webPreferences: {
-          nodeIntegration: true,
-          contextIsolation: false,
+          // Renders user-editable template HTML: no Node, isolated, sandboxed, no JavaScript.
+          nodeIntegration: false,
+          contextIsolation: true,
+          sandbox: true,
+          javascript: false,
         }
       });
 

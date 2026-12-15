@@ -26,6 +26,7 @@
         "build": {
           "builder": "@angular/build:application",
           "options": {
+            "allowedCommonJsDependencies": ["handlebars", "jsbarcode", "qrcode/lib/browser", "dayjs"],
             "outputPath": {
               "base": "dist"
             },
