@@ -81,6 +81,19 @@ export class PrintService {
     }
   }
 
+  /** "ทดสอบพิมพ์" on the settings page: prints `source` with the sample data on cfg.printer. */
+  async printTemplateSample(kind: Kind, source: string, cfg: PrintTemplateSettings): Promise<PrintResult> {
+    if (!this.electron.isElectron) return { success: false, error: 'Not in Electron environment' };
+    const r = await this.renderTemplatePreview(kind, source, cfg);
+    if (!r.ok) return { success: false, error: r.error };
+    const options = {
+      width: cfg.widthMm / 25.4,
+      height: cfg.heightMm === 'auto' ? 0 : cfg.heightMm / 25.4,
+      autoHeight: cfg.heightMm === 'auto',
+    };
+    return this.electron.ipcRenderer.invoke('print-silent', r.html, cfg.printer, options);
+  }
+
   private async sampleStickerContext() {
     const { rx, drug } = stickerMultiline();
     return buildStickerDocumentContext(await Promise.all(stickerLines(drug).map((l: any) => buildStickerContext(rx, drug, l))));

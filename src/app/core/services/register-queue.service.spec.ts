@@ -20,6 +20,7 @@ describe('RegisterQueueService', () => {
   let db: any;
   let svc: RegisterQueueService;
   let autoReceive: boolean;
+  let poll: number;
 
   function make() {
     TestBed.configureTestingModule({
@@ -27,7 +28,7 @@ describe('RegisterQueueService', () => {
         { provide: OrderService, useValue: order },
         { provide: PrintService, useValue: print },
         { provide: JsondbService, useValue: db },
-        { provide: SettingsService, useValue: { settings: () => ({ pollSeconds: 10, autoReceive }) } },
+        { provide: SettingsService, useValue: { settings: () => ({ pollSeconds: poll, autoReceive }) } },
         { provide: ElectronService, useValue: { computerName: 'PC1' } },
       ],
     });
@@ -37,6 +38,7 @@ describe('RegisterQueueService', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     autoReceive = true;
+    poll = 10;
     files = {};
     db = {
       init: async () => {},
@@ -175,6 +177,17 @@ describe('RegisterQueueService', () => {
     expect(order.getNextRegister).toHaveBeenCalledTimes(2);
     svc.stop();
     await vi.advanceTimersByTimeAsync(30000);
+    expect(order.getNextRegister).toHaveBeenCalledTimes(2);
+  });
+
+  it('a non-finite pollSeconds falls back to 10 s instead of hammering', async () => {
+    poll = NaN;
+    make();
+    svc.start(); await flush();
+    expect(order.getNextRegister).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(order.getNextRegister).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
     expect(order.getNextRegister).toHaveBeenCalledTimes(2);
   });
 

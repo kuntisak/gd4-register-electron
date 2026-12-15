@@ -32,7 +32,9 @@ export class RegisterQueueService {
 
   start(): void {
     if (this.timer) return;
-    const ms = Math.max(1, this.settings.settings().pollSeconds) * 1000;
+    const s = this.settings.settings().pollSeconds;
+    // A non-finite value would make setInterval fire continuously; mergeWithDefaults guarantees >= 3.
+    const ms = (Number.isFinite(s) ? Math.max(3, s) : 10) * 1000;
     this.timer = setInterval(() => void this.refresh(), ms);
     void this.refresh();
   }
