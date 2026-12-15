@@ -13,7 +13,9 @@ const electron_1 = require("electron");
 const path = require("path");
 const fs = require("fs");
 const child_process_1 = require("child_process");
+const url_1 = require("url");
 const updater_1 = require("./updater");
+const navigation_guard_1 = require("./navigation-guard");
 // Conditionally load pdf-to-printer only on Windows platforms
 let printerModule;
 if (process.platform === 'win32') {
@@ -52,6 +54,7 @@ else {
                 webSecurity: true
             },
         });
+        let appUrl = '';
         if (serve) {
             Promise.resolve().then(() => require('electron-debug')).then(debug => {
                 debug.default({ isEnabled: true, showDevTools: true });
@@ -62,7 +65,8 @@ else {
                 // Without this, reloader triggers spurious reloads on macOS (issue #840).
                 reloaderFn(module, { watchRenderer: false });
             });
-            win.loadURL('http://localhost:5200');
+            appUrl = 'http://localhost:5200';
+            win.loadURL(appUrl);
         }
         else {
             const candidatePaths = [
@@ -75,8 +79,15 @@ else {
             if (!indexPath) {
                 throw new Error(`Unable to find renderer index.html. Checked: ${candidatePaths.join(', ')}`);
             }
+            appUrl = (0, url_1.pathToFileURL)(indexPath).href;
             win.loadFile(indexPath);
         }
+        // The window only ever shows this app: no new windows, no navigation away from it.
+        win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        win.webContents.on('will-navigate', (event, url) => {
+            if (!(0, navigation_guard_1.isSameAppOrigin)(url, appUrl))
+                event.preventDefault();
+        });
         // Emitted when the window is closed.
         win.on('closed', () => {
             // Dereference the window object, usually you would store window
