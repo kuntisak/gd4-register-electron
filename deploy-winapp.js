@@ -50,6 +50,11 @@ async function deploy() {
     // on the server or in package.json is changed. For copying by hand.
     const portalOut = (process.argv.find(a => a.startsWith('--portal-out=')) || '').slice('--portal-out='.length);
     const outRoot = portalOut ? path.resolve(portalOut) : targetDeployPath;
+    // sha256 of the published exe: the app verifies its download against it
+    const sha256 = (p) => new Promise((resolve, reject) => {
+      const h = require('crypto').createHash('sha256');
+      fs.createReadStream(p).on('data', d => h.update(d)).on('end', () => resolve(h.digest('hex'))).on('error', reject);
+    });
     const sizeMb = async (p) =>
       parseFloat(((await fs.stat(p)).size / 1048576).toFixed(1));
     // --changelog=<file>: use another branch's changelog (e.g. a page built from another branch)
@@ -168,10 +173,12 @@ async function deploy() {
     };
     if (setupFile) {
       versionJson.setupSizeMb = await sizeMb(path.join(versionPath, 'setup.exe'));
+      versionJson.setupSha256 = await sha256(path.join(versionPath, 'setup.exe'));
     }
     if (portableFile) {
       versionJson.portableUrl = `${version}/portable.exe`;
       versionJson.portableSizeMb = await sizeMb(path.join(versionPath, 'portable.exe'));
+      versionJson.portableSha256 = await sha256(path.join(versionPath, 'portable.exe'));
     }
     // Release notes (src/assets/changelog.json) so the app can show what's new
     if (await fs.pathExists(changelogPath)) {

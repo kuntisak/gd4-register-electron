@@ -19,6 +19,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import * as child_process from 'child_process';
+import { isSafeRelativePath, isSafeVersion, resolveRedirect } from './update-safety';
+import { looksLikeWindowsExe, sha256File } from './update-files';
 import {
   buildPortableReplaceScript,
   detectRuntime,
@@ -36,8 +38,11 @@ export interface VersionInfo {
   built?: string;
   setupUrl: string;
   setupSizeMb?: number;
+  /** Optional sha256 (hex) of the files; when present the download is verified against it. */
+  setupSha256?: string;
   portableUrl?: string;
   portableSizeMb?: number;
+  portableSha256?: string;
   changelog?: ReleaseItem[];
 }
 
@@ -126,8 +131,10 @@ function canWriteDir(dir: string): boolean {
 /** 1 if v1 > v2, -1 if v1 < v2, 0 if equal. */
 export function compareSemver(v1: string, v2: string): number {
   const clean = (v: string) => (v || '').trim().replace(/^v/i, '');
-  const p1 = clean(v1).split('.').map((x) => parseInt(x, 10) || 0);
-  const p2 = clean(v2).split('.').map((x) => parseInt(x, 10) || 0);
+  const pre = (v: string) => clean(v).includes('-');
+  const base = (v: string) => clean(v).split('-')[0];
+  const p1 = base(v1).split('.').map((x) => parseInt(x, 10) || 0);
+  const p2 = base(v2).split('.').map((x) => parseInt(x, 10) || 0);
   const len = Math.max(p1.length, p2.length);
   for (let i = 0; i < len; i++) {
     const a = p1[i] || 0;
@@ -135,16 +142,24 @@ export function compareSemver(v1: string, v2: string): number {
     if (a > b) return 1;
     if (a < b) return -1;
   }
+  // Same numbers: a pre-release (2.0.0-rc.1) is older than the release (2.0.0).
+  if (pre(v1) !== pre(v2)) return pre(v1) ? -1 : 1;
   return 0;
 }
 
-function fetchJson<T>(url: string, timeoutMs = 8000): Promise<T> {
+function fetchJson<T>(url: string, timeoutMs = 8000, hops = 0): Promise<T> {
   return new Promise((resolve, reject) => {
     const client = url.startsWith('https') ? https : http;
     const req = client.get(url, { timeout: timeoutMs }, (res) => {
       if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
-        return fetchJson<T>(res.headers.location, timeoutMs).then(resolve).catch(reject);
+        let next: string;
+        try {
+          next = resolveRedirect(url, res.headers.location, hops);
+        } catch (e) {
+          return reject(e);
+        }
+        return fetchJson<T>(next, timeoutMs, hops + 1).then(resolve).catch(reject);
       }
       if (res.statusCode !== 200) {
         res.resume();
@@ -174,13 +189,20 @@ function downloadFile(
   destPath: string,
   onProgress: (percent: number, loadedMb: number, totalMb: number) => void,
   timeoutMs = 60000,
+  hops = 0,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const client = url.startsWith('https') ? https : http;
     const req = client.get(url, { timeout: timeoutMs }, (res) => {
       if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
-        return downloadFile(res.headers.location, destPath, onProgress, timeoutMs)
+        let next: string;
+        try {
+          next = resolveRedirect(url, res.headers.location, hops);
+        } catch (e) {
+          return reject(e);
+        }
+        return downloadFile(next, destPath, onProgress, timeoutMs, hops + 1)
           .then(resolve)
           .catch(reject);
       }
@@ -262,7 +284,7 @@ export async function checkForUpdate(win?: BrowserWindow | null): Promise<Update
   writeLog('info', `checking ${versionUrl} (current v${currentVersion})`);
   try {
     const info = await fetchJson<VersionInfo>(versionUrl);
-    if (!info || !info.version) throw new Error('version.json has no version field');
+    if (!info || !isSafeVersion(info.version)) throw new Error('version.json has no valid version field');
 
     const hasNewer = compareSemver(info.version, currentVersion) > 0;
     writeLog('info', `server v${info.version}, updateAvailable=${hasNewer}`);
@@ -306,11 +328,17 @@ export async function downloadUpdate(
     const runtime = currentRuntime();
     const portable = runtime.mode === 'Portable';
 
+    if (!isSafeVersion(info?.version)) return fail(win, 'version.json มีเลขเวอร์ชันไม่ถูกต้อง');
+    if (compareSemver(info.version, app.getVersion()) <= 0) {
+      // The server changed between the check and now: never install an older or equal version.
+      return fail(win, `ไม่มีเวอร์ชันที่ใหม่กว่า v${app.getVersion()} บน server`);
+    }
     if (portable && !info.portableUrl) {
       return fail(win, 'โปรแกรมเปิดจากไฟล์ Portable แต่ server ไม่มีไฟล์ Portable ใหม่ — แจ้งผู้ดูแลระบบ');
     }
     const remote = portable ? info.portableUrl! : info.setupUrl;
     if (!remote) return fail(win, 'version.json ไม่มีที่อยู่ไฟล์อัปเดต');
+    if (!isSafeRelativePath(remote)) return fail(win, 'version.json มีที่อยู่ไฟล์อัปเดตไม่ถูกต้อง');
 
     const downloadUrl = `${baseUrl}/${remote}`;
     const dest = path.join(
@@ -324,6 +352,18 @@ export async function downloadUpdate(
       send(win, 'updater:progress', { percent, loadedMb, totalMb });
     });
     writeLog('info', `download completed ${dest}`);
+
+    // An error page saved as .exe, or a tampered file, must never be started.
+    const expectedSha = (portable ? info.portableSha256 : info.setupSha256)?.toLowerCase();
+    const bad = !looksLikeWindowsExe(dest)
+      ? 'ไฟล์ที่ดาวน์โหลดไม่ใช่โปรแกรมติดตั้ง'
+      : expectedSha && (await sha256File(dest)) !== expectedSha
+        ? 'ไฟล์ที่ดาวน์โหลดไม่ตรงกับค่า sha256 ใน version.json'
+        : '';
+    if (bad) {
+      fs.unlink(dest, () => {});
+      return fail(win, bad);
+    }
 
     if (portable && !canWriteDir(runtime.portableDir || path.dirname(runtime.portableFile!))) {
       updateInProgress = false;

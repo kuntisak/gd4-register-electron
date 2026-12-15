@@ -16,6 +16,7 @@ const child_process_1 = require("child_process");
 const url_1 = require("url");
 const updater_1 = require("./updater");
 const navigation_guard_1 = require("./navigation-guard");
+const zoom_1 = require("./zoom");
 // Conditionally load pdf-to-printer only on Windows platforms
 let printerModule;
 if (process.platform === 'win32') {
@@ -88,6 +89,19 @@ else {
             if (!(0, navigation_guard_1.isSameAppOrigin)(url, appUrl))
                 event.preventDefault();
         });
+        // Zoom: Ctrl+= / Ctrl++ / Ctrl+- / Ctrl+0 and Ctrl+mouse wheel (Electron's own
+        // Zoom In shortcut needs Shift, so the page could be zoomed out but not back in).
+        const wc = win.webContents;
+        wc.on('before-input-event', (event, input) => {
+            const action = (0, zoom_1.zoomActionForKey)(input);
+            if (!action)
+                return;
+            event.preventDefault();
+            wc.setZoomLevel((0, zoom_1.nextZoomLevel)(wc.getZoomLevel(), action));
+        });
+        wc.on('zoom-changed', (_event, direction) => {
+            wc.setZoomLevel((0, zoom_1.nextZoomLevel)(wc.getZoomLevel(), direction === 'in' ? 'in' : 'out'));
+        });
         // Emitted when the window is closed.
         win.on('closed', () => {
             // Dereference the window object, usually you would store window
@@ -104,8 +118,9 @@ else {
         electron_1.ipcMain.handle('app:get-build-info', () => {
             var _a;
             try {
-                const pkgPath = path.join(__dirname, '../package.json');
-                if (fs.existsSync(pkgPath)) {
+                // Packaged: <app.asar>/package.json. In development app/ sits one level below the project's package.json.
+                const pkgPath = [path.join(electron_1.app.getAppPath(), 'package.json'), path.join(__dirname, '../package.json')].find(f => fs.existsSync(f));
+                if (pkgPath) {
                     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
                     return ((_a = pkg.deploy) === null || _a === void 0 ? void 0 : _a.build) || null;
                 }
@@ -132,9 +147,30 @@ else {
         };
         electron_1.ipcMain.on('app:shutdown', () => runPowerCommand('shutdown'));
         electron_1.ipcMain.on('app:restart', () => runPowerCommand('restart'));
-        electron_1.ipcMain.handle('print-silent', (event_1, htmlContentContent_1, ...args_1) => __awaiter(void 0, [event_1, htmlContentContent_1, ...args_1], void 0, function* (event, htmlContentContent, deviceName = '', options) {
-            if (!win)
-                return { success: false, error: 'Main window not available' };
+        // Print windows get their own session that only allows local files and data: URLs, so even a
+        // template that slipped a tag past the sanitiser cannot send patient data to the network.
+        let printSession = null;
+        const getPrintSession = () => {
+            if (!printSession) {
+                printSession = electron_1.session.fromPartition('gd4-print');
+                printSession.webRequest.onBeforeRequest((details, callback) => {
+                    callback({ cancel: !/^(file|data|blob|devtools):/i.test(details.url) });
+                });
+            }
+            return printSession;
+        };
+        const withTimeout = (p, ms, what) => new Promise((resolve, reject) => {
+            const t = setTimeout(() => reject(new Error(`${what} timed out`)), ms);
+            p.then(v => { clearTimeout(t); resolve(v); }, e => { clearTimeout(t); reject(e); });
+        });
+        // One print at a time: the auto guide-sheet queue, sticker printing and "ทดสอบพิมพ์" can overlap.
+        let printChain = Promise.resolve();
+        const printSilent = (htmlContentContent, deviceName, options) => __awaiter(void 0, void 0, void 0, function* () {
+            var _a;
+            const id = `gd4-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+            const tmpDir = electron_1.app.getPath('temp');
+            const htmlPath = path.join(tmpDir, `${id}.html`);
+            const pdfPath = path.join(tmpDir, `${id}.pdf`);
             const printWin = new electron_1.BrowserWindow({
                 show: false,
                 webPreferences: {
@@ -144,86 +180,63 @@ else {
                     nodeIntegration: false,
                     contextIsolation: true,
                     sandbox: true,
+                    session: getPrintSession(),
                 }
             });
             try {
-                yield printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(htmlContentContent)}`);
-                return new Promise((resolve) => __awaiter(void 0, void 0, void 0, function* () {
-                    try {
-                        const width = (options === null || options === void 0 ? void 0 : options.width) || 2.3;
-                        let height = (options === null || options === void 0 ? void 0 : options.height) || 2.3;
-                        if (options === null || options === void 0 ? void 0 : options.autoHeight) {
-                            // Continuous roll: measure the rendered content (page scripts are stripped and CSP-blocked).
-                            // body, not documentElement: documentElement.scrollHeight never drops below the window height.
-                            const px = Number(yield printWin.webContents.executeJavaScript('Math.ceil(document.body.getBoundingClientRect().height)'));
-                            height = Math.max(2, (Number.isFinite(px) ? px : 0) / 96);
-                        }
-                        const pdfData = yield printWin.webContents.printToPDF({
-                            pageSize: { width, height },
-                            printBackground: true,
-                            margins: { top: 0, bottom: 0, left: 0, right: 0 }
-                        });
-                        // Absolute path so SumatraPDF never depends on the process working directory
-                        const tempPath = path.resolve('receipt.pdf');
-                        yield fs.promises.writeFile(tempPath, pdfData);
-                        // return
-                        if (process.platform === 'win32') {
-                            console.log(`[print-silent] sending ${tempPath} (${pdfData.length} bytes) to ${deviceName || 'default printer'}`);
-                            yield printerModule.print(tempPath, {
-                                printer: deviceName || undefined,
-                                // scale: 100,
-                                // scaleMode: 'noscale'
-                            });
-                            console.log('[print-silent] spooled');
-                        }
-                        else {
-                            // macOS / Linux: use lp command
-                            const printerName = deviceName || '';
-                            const wMm = options ? Math.round(options.width * 25.4) : 60;
-                            const hMm = options ? Math.round(options.height * 25.4) : 58;
-                            const lpCmd = printerName
-                                ? `lp -d "${printerName}" -o media=Custom.${wMm}x${hMm}mm "${tempPath}"`
-                                : `lp -o media=Custom.${wMm}x${hMm}mm "${tempPath}"`;
-                            yield new Promise((res, rej) => {
-                                (0, child_process_1.exec)(lpCmd, (error) => {
-                                    if (error)
-                                        rej(error);
-                                    else
-                                        res(null);
-                                });
-                            });
-                        }
-                        // if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
-                        resolve({ success: true });
-                    }
-                    catch (err) {
-                        console.error('Print error:', err);
-                        resolve({ success: false, error: err });
-                    }
-                    finally {
-                        printWin.close();
-                    }
-                }));
-                // printWin.webContents.print({
-                //   silent: true,
-                //   printBackground: true,
-                //   scaleFactor: 100,
-                //   deviceName: deviceName,
-                //   margins: { marginType: "none" }
-                // }, (success, failureReason) => {
-                //   printWin.close();
-                //   if (success) {
-                //     resolve({ success: true });
-                //   } else {
-                //     resolve({ success: false, error: failureReason });
-                //   }
-                // });
+                // A file, not a data: URL: Chromium refuses URLs over about 2 MB (many labels with QR images).
+                yield fs.promises.writeFile(htmlPath, htmlContentContent, 'utf8');
+                yield withTimeout(printWin.loadFile(htmlPath), 30000, 'loading the print page');
+                const width = (options === null || options === void 0 ? void 0 : options.width) || 2.3;
+                let height = (options === null || options === void 0 ? void 0 : options.height) || 2.3;
+                if (options === null || options === void 0 ? void 0 : options.autoHeight) {
+                    // Continuous roll: measure the rendered content (page scripts are stripped and CSP-blocked).
+                    // body, not documentElement: documentElement.scrollHeight never drops below the window height.
+                    const px = Number(yield withTimeout(printWin.webContents.executeJavaScript('Math.ceil(document.body.getBoundingClientRect().height)'), 15000, 'measuring the page'));
+                    height = Math.max(2, (Number.isFinite(px) ? px : 0) / 96);
+                }
+                const pdfData = yield withTimeout(printWin.webContents.printToPDF({
+                    pageSize: { width, height },
+                    printBackground: true,
+                    margins: { top: 0, bottom: 0, left: 0, right: 0 }
+                }), 30000, 'rendering the PDF');
+                yield fs.promises.writeFile(pdfPath, pdfData);
+                if (process.platform === 'win32') {
+                    console.log(`[print-silent] sending ${pdfPath} (${pdfData.length} bytes) to ${deviceName || 'default printer'}`);
+                    yield withTimeout(printerModule.print(pdfPath, { printer: deviceName || undefined }), 60000, 'sending to the printer');
+                    console.log('[print-silent] spooled');
+                }
+                else {
+                    // macOS / Linux: lp, with arguments (never a shell string built from the printer name)
+                    const wMm = options ? Math.round(options.width * 25.4) : 60;
+                    const hMm = options ? Math.round(options.height * 25.4) : 58;
+                    const lpArgs = [...(deviceName ? ['-d', deviceName] : []), '-o', `media=Custom.${wMm}x${hMm}mm`, pdfPath];
+                    yield new Promise((res, rej) => {
+                        (0, child_process_1.execFile)('lp', lpArgs, (error) => (error ? rej(error) : res()));
+                    });
+                }
+                return { success: true };
             }
-            catch (error) {
-                printWin.close();
-                return { success: false, error: error.message };
+            catch (err) {
+                console.error('Print error:', err);
+                // A plain string: an Error object may not be cloneable over IPC.
+                return { success: false, error: String((_a = err === null || err === void 0 ? void 0 : err.message) !== null && _a !== void 0 ? _a : err) };
             }
-        }));
+            finally {
+                if (!printWin.isDestroyed())
+                    printWin.close();
+                // The PDF holds patient data: never leave it on disk.
+                fs.promises.unlink(htmlPath).catch(() => { });
+                fs.promises.unlink(pdfPath).catch(() => { });
+            }
+        });
+        electron_1.ipcMain.handle('print-silent', (_event, htmlContentContent, deviceName = '', options) => {
+            if (!win)
+                return { success: false, error: 'Main window not available' };
+            const job = printChain.then(() => printSilent(htmlContentContent, deviceName, options));
+            printChain = job.catch(() => { });
+            return job;
+        });
         electron_1.ipcMain.handle('print-preview', (event, htmlContentContent) => __awaiter(void 0, void 0, void 0, function* () {
             if (!win)
                 return { success: false, error: 'Main window not available' };
