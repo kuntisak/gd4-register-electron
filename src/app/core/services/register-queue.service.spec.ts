@@ -215,6 +215,61 @@ describe('RegisterQueueService', () => {
     expect(svc.offline()).toBe(false);
   });
 
+  it('stop() while a poll is pending: the late response prints nothing and changes no state', async () => {
+    let release!: (v: any) => void;
+    order.getNextRegister = vi.fn(() => new Observable((s: any) => { release = (v) => { s.next(v); s.complete(); }; }));
+    make();
+    svc.start(); await flush();
+    svc.stop();
+    release({ status: 200, data: [rx] }); await flush();
+    expect(print.printGuideSheet).not.toHaveBeenCalled();
+    expect(svc.counts()).toEqual({ waiting: 0, total: 0, stickers: 0 });
+    expect(svc.offline()).toBe(false);
+  });
+
+  it('stop() while a poll is pending: a late failure does not set offline', async () => {
+    let fail!: (e: any) => void;
+    order.getNextRegister = vi.fn(() => new Observable((s: any) => { fail = (e) => s.error(e); }));
+    make();
+    svc.start(); await flush();
+    svc.stop();
+    fail(new Error('x')); await flush();
+    expect(svc.offline()).toBe(false);
+  });
+
+  it('a print already running finishes after stop(); nothing new is enqueued', async () => {
+    let done!: (v: any) => void;
+    print.printGuideSheet = vi.fn(() => new Promise(r => { done = r; }));
+    make();
+    await svc.refresh(); await flush();
+    svc.stop();
+    done({ success: true }); await flush();
+    expect(Object.values<any>(files[PRINTLOG_FILE])[0].guides).toEqual(['rx1']);
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
+  });
+
+  it('stop() then start() polls again with a single timer and resets autoOn to the setting', async () => {
+    order.getNextRegister = vi.fn(() => empty);
+    make();
+    svc.start(); await flush();
+    svc.setAuto(false);
+    svc.stop();
+    svc.start(); await flush();
+    expect(svc.autoOn()).toBe(true);
+    expect(order.getNextRegister).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(order.getNextRegister).toHaveBeenCalledTimes(3);
+  });
+
+  it('a start() right after stop() is not blocked by the abandoned poll', async () => {
+    let n = 0;
+    order.getNextRegister = vi.fn(() => (n++ === 0 ? new Observable(() => {}) : empty));
+    make();
+    svc.start(); await flush();
+    svc.stop(); svc.start(); await flush();
+    expect(order.getNextRegister).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps working when the print log cannot be read or written', async () => {
     db.readdata = async () => { throw new Error('nope'); };
     db.writedataOrThrow = async () => { throw new Error('ro'); };

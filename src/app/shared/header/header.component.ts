@@ -4,6 +4,7 @@ import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 import { ElectronService } from '../../core/services/electron/electron.service';
 import { SettingsService } from '../../core/services/settings.service';
+import { RegisterQueueService } from '../../core/services/register-queue.service';
 
 /**
  * Hostname of the server URL if it is safe to put in a ping command line
@@ -40,6 +41,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
 
   private auth = inject(AuthService)
   private settings = inject(SettingsService);
+  private queue = inject(RegisterQueueService);
   showShutdownConfirm: boolean = false;
   assetPath: string = '';
 
@@ -94,6 +96,8 @@ export class HeaderComponent implements OnInit, OnDestroy {
   }
 
   logout() {
+    // The queue is a root singleton: without this the next user inherits the poll timer and auto print.
+    this.queue.stop();
     this.auth.logoff()
     this.router.navigate(['/login']);
   }

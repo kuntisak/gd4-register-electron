@@ -24,6 +24,9 @@ export class RegisterQueueService {
   private logLoaded: Promise<void> | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private polling = false;
+  /** Bumped by stop(): any poll started before it is abandoned (no state, no new print). */
+  private gen = 0;
+  private resetAuto = false;
   private inFlight = new Set<string>();
 
   readonly offline = signal(false);
@@ -32,6 +35,11 @@ export class RegisterQueueService {
 
   start(): void {
     if (this.timer) return;
+    if (this.resetAuto) {
+      // New session after stop() (logout): do not inherit the previous user's auto toggle.
+      this.resetAuto = false;
+      this.autoOn.set(this.settings.settings().autoReceive);
+    }
     const s = this.settings.settings().pollSeconds;
     // A non-finite value would make setInterval fire continuously; mergeWithDefaults guarantees >= 3.
     const ms = (Number.isFinite(s) ? Math.max(3, s) : 10) * 1000;
@@ -42,6 +50,9 @@ export class RegisterQueueService {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.gen++;
+    this.polling = false;
+    this.resetAuto = true;
   }
 
   setAuto(on: boolean): void {
@@ -60,14 +71,17 @@ export class RegisterQueueService {
   async refresh(): Promise<void> {
     if (this.polling) return;
     this.polling = true;
+    const gen = this.gen;
     try {
       await this.ensureLog();
+      if (gen !== this.gen) return;
       const name = this.electron.computerName;
       const ms = Math.min(this.settings.settings().pollSeconds * 1000, 8000);
       const [next, counts] = await Promise.all([
         firstValueFrom(this.order.getNextRegister(name).pipe(timeout(ms))),
         firstValueFrom(this.order.getRegisterCounts(name).pipe(timeout(ms))),
       ]);
+      if (gen !== this.gen) return;
       this.offline.set(false);
       const row = counts?.data?.[0];
       this.counts.set({
@@ -81,10 +95,11 @@ export class RegisterQueueService {
         if (rx) this.enqueuePrint(rx);
       }
     } catch (e) {
+      if (gen !== this.gen) return;
       console.warn('RegisterQueueService: poll failed', e);
       this.offline.set(true);
     } finally {
-      this.polling = false;
+      if (gen === this.gen) this.polling = false;
     }
   }
 
