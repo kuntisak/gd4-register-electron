@@ -1,0 +1,130 @@
+.settings-page {
+  padding: 16px 24px 40px;
+  color: #1a1a2e;
+}
+
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+
+  h2 { margin: 0; font-size: 1.4rem; }
+}
+
+.head-actions, .row-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.btn {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+
+  &.primary { background: #1e325c; color: #fff; border-color: #1e325c; }
+  &:disabled { opacity: 0.45; cursor: not-allowed; }
+}
+
+.card {
+  background: #fff;
+  border: 1px solid #dde1e7;
+  border-radius: 12px;
+  padding: 14px 18px;
+  margin-bottom: 14px;
+
+  h3 { margin: 0 0 10px; font-size: 1.1rem; }
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 16px;
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+
+  input[type='text'], input[type='number'], select {
+    height: 34px;
+    padding: 0 8px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font: inherit;
+    font-weight: 400;
+  }
+}
+
+.check {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 6px;
+
+  &.inline { font-weight: 400; display: inline-flex; }
+}
+
+.err { color: #dc2626; font-weight: 400; }
+
+.error-box {
+  margin: 6px 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #fee2e2;
+  color: #991b1b;
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+}
+
+.editor-row {
+  display: flex;
+  gap: 16px;
+  margin-top: 12px;
+  align-items: flex-start;
+}
+
+.editor-col { flex: 1; min-width: 0; }
+
+.code {
+  width: 100%;
+  height: 420px;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 8px;
+  resize: vertical;
+  white-space: pre;
+}
+
+.placeholders {
+  margin-top: 8px;
+  font-size: 0.85rem;
+
+  ul { columns: 2; padding-left: 0; list-style: none; margin: 6px 0 0; }
+  li { margin-bottom: 3px; break-inside: avoid; }
+  button { border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 4px; cursor: pointer; padding: 1px 6px; }
+}
+
+.preview-col {
+  flex: none;
+  max-width: 50%;
+  overflow: auto;
+}
+
+.preview-label { font-size: 0.85rem; color: #64748b; margin-bottom: 4px; }
+
+.preview {
+  display: block;
+  border: 1px dashed #94a3b8;
+  background: #fff;
+}

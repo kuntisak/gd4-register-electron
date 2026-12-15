@@ -1,1 +1,104 @@
-<h2>Settings</h2>
+<div class="settings-page">
+  <div class="page-head">
+    <h2>ตั้งค่าโปรแกรม</h2>
+    <div class="head-actions">
+      <button type="button" class="btn ghost" (click)="exportFile()">Export แม่แบบ</button>
+      <label class="btn ghost">
+        Import แม่แบบ
+        <input #importInput type="file" accept=".json,application/json" hidden (change)="importFile(importInput)">
+      </label>
+      <button type="button" class="btn primary" [disabled]="!canSave()" (click)="save()">
+        {{ saving ? 'กำลังบันทึก…' : 'บันทึก' }}
+      </button>
+    </div>
+  </div>
+  @if (importError) {
+    <div class="error-box">นำเข้าไม่สำเร็จ: {{ importError }}</div>
+  }
+
+  <section class="card">
+    <h3>เซิร์ฟเวอร์</h3>
+    <div class="grid">
+      <label>Server URL
+        <input type="text" [(ngModel)]="draft.serverUrl" placeholder="http://192.168.34.246:6426">
+        @if (errors()['serverUrl']; as e) { <small class="err">{{ e }}</small> }
+      </label>
+      <label>Update URL
+        <input type="text" [(ngModel)]="draft.updateUrl" placeholder="http://172.16.11.4/register">
+        @if (errors()['updateUrl']; as e) { <small class="err">{{ e }}</small> }
+      </label>
+      <label>ดึงข้อมูลทุก (วินาที)
+        <input type="number" [min]="limits.pollSeconds.min" [max]="limits.pollSeconds.max" [(ngModel)]="draft.pollSeconds">
+        @if (errors()['pollSeconds']; as e) { <small class="err">{{ e }}</small> }
+      </label>
+      <label class="check">
+        <input type="checkbox" [(ngModel)]="draft.autoReceive"> รับ Auto เมื่อเปิดโปรแกรม
+      </label>
+    </div>
+  </section>
+
+  @for (kind of kinds; track kind) {
+    <section class="card template-editor">
+      <h3>{{ titles[kind] }}</h3>
+      <div class="grid">
+        <label>เครื่องพิมพ์
+          <select [(ngModel)]="draft[kind].printer">
+            <option value="">(เครื่องพิมพ์เริ่มต้นของ Windows)</option>
+            @for (p of printerOptions(kind); track p) { <option [value]="p">{{ p }}</option> }
+          </select>
+        </label>
+        <label>กว้าง (มม.)
+          <input type="number" [min]="limits.widthMm.min" [max]="limits.widthMm.max"
+            [(ngModel)]="draft[kind].widthMm" (ngModelChange)="onSizeChange(kind)">
+          @if (errors()[kind + '.widthMm']; as e) { <small class="err">{{ e }}</small> }
+        </label>
+        <label>สูง (มม.)
+          @if (kind === 'guide') {
+            <span class="check inline">
+              <input type="checkbox" [ngModel]="draft.guide.heightMm === 'auto'" (ngModelChange)="setAutoHeight($event)"> auto
+            </span>
+          }
+          @if (draft[kind].heightMm !== 'auto') {
+            <input type="number" [min]="limits.heightMm.min" [max]="limits.heightMm.max"
+              [ngModel]="draft[kind].heightMm" (ngModelChange)="draft[kind].heightMm = $event; onSizeChange(kind)">
+          }
+          @if (errors()[kind + '.heightMm']; as e) { <small class="err">{{ e }}</small> }
+        </label>
+        <label>จำนวนสำเนา
+          <input type="number" [min]="limits.copies.min" [max]="limits.copies.max" [(ngModel)]="draft[kind].copies">
+          @if (errors()[kind + '.copies']; as e) { <small class="err">{{ e }}</small> }
+        </label>
+      </div>
+
+      <div class="editor-row">
+        <div class="editor-col">
+          <textarea #area class="code" spellcheck="false" [ngModel]="sources[kind]"
+            (ngModelChange)="onSourceChange(kind, $event)"></textarea>
+          @if (compileErrors[kind]) {
+            <div class="error-box">แม่แบบผิดพลาด (บันทึกไม่ได้): {{ compileErrors[kind] }}</div>
+          }
+          <div class="row-actions">
+            <button type="button" class="btn ghost" (click)="restoreDefault(kind)">คืนค่าเริ่มต้น</button>
+            <button type="button" class="btn ghost" [disabled]="!!compileErrors[kind]" (click)="testPrint(kind)">ทดสอบพิมพ์</button>
+          </div>
+          <details class="placeholders">
+            <summary>ช่องข้อมูลที่ใช้ได้ (คลิกเพื่อแทรก)</summary>
+            <ul>
+              @for (p of placeholders[kind]; track p.name) {
+                <li><button type="button" (click)="insertPlaceholder(kind, p.name, area)"><code>{{ p.name }}</code></button> {{ p.desc }}</li>
+              }
+            </ul>
+          </details>
+        </div>
+        <div class="preview-col">
+          <div class="preview-label">ตัวอย่าง (ข้อมูลตัวอย่าง)</div>
+          @if (previewErrors[kind]) { <div class="error-box">{{ previewErrors[kind] }}</div> }
+          <iframe class="preview" sandbox [title]="'ตัวอย่าง' + titles[kind]"
+            [style.width.mm]="draft[kind].widthMm"
+            [style.height]="draft[kind].heightMm === 'auto' ? '640px' : draft[kind].heightMm + 'mm'"
+            [srcdoc]="previews[kind] ?? ''"></iframe>
+        </div>
+      </div>
+    </section>
+  }
+</div>

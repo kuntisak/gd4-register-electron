@@ -1,8 +1,218 @@
-import { Component } from '@angular/core';
+import { Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { SettingsService } from '../../core/services/settings.service';
+import { PrintService } from '../../core/services/print.service';
+import { ToastService } from '../../core/services/toast.service';
+import { RegisterQueueService } from '../../core/services/register-queue.service';
+import { ElectronService } from '../../core/services/electron/electron.service';
+import { RegisterSettings } from '../../core/settings/register-settings';
+import {
+  DEFAULT_TEMPLATES, LIMITS, TemplateKind, editorText, exportTemplatesJson, parseTemplatesImport,
+  storedTemplate, templateError, validateSettings,
+} from './settings-form';
+import { PLACEHOLDERS, placeholderSnippet } from './placeholders';
+
+export const PREVIEW_DEBOUNCE_MS = 400;
+
+const KINDS: TemplateKind[] = ['guide', 'sticker'];
 
 @Component({
   selector: 'app-settings',
   standalone: true,
-  templateUrl: './settings.component.html'
+  imports: [FormsModule],
+  templateUrl: './settings.component.html',
+  styleUrl: './settings.component.scss',
 })
-export class SettingsComponent {}
+export class SettingsComponent implements OnInit, OnDestroy {
+  private settings = inject(SettingsService);
+  private print = inject(PrintService);
+  private toast = inject(ToastService);
+  private queue = inject(RegisterQueueService);
+  private electron = inject(ElectronService);
+  private domSanitizer = inject(DomSanitizer);
+
+  readonly kinds = KINDS;
+  readonly limits = LIMITS;
+  readonly placeholders = PLACEHOLDERS;
+  readonly titles: Record<TemplateKind, string> = { guide: 'ใบนำทาง', sticker: 'สติกเกอร์' };
+
+  /** Working copy edited by the form; the saved settings change only after a successful save. */
+  draft: RegisterSettings = structuredClone(this.settings.settings());
+  /** Editor text per template (the default is shown when none is stored). */
+  sources: Record<TemplateKind, string> = {
+    guide: editorText('guide', this.draft.guide.template),
+    sticker: editorText('sticker', this.draft.sticker.template),
+  };
+  compileErrors: Record<TemplateKind, string> = { guide: '', sticker: '' };
+  previews: Record<TemplateKind, SafeHtml | null> = { guide: null, sticker: null };
+  previewErrors: Record<TemplateKind, string> = { guide: '', sticker: '' };
+  printers: string[] = [];
+  importError = '';
+  saving = false;
+
+  private timers: Partial<Record<TemplateKind, ReturnType<typeof setTimeout>>> = {};
+
+  constructor() {
+    for (const k of KINDS) {
+      this.compileErrors[k] = templateError(this.sources[k]);
+      this.schedulePreview(k);
+    }
+  }
+
+  async ngOnInit(): Promise<void> {
+    if (!this.electron.isElectron) return;
+    try {
+      const list: { name: string }[] = await this.electron.ipcRenderer.invoke('get-printers');
+      this.printers = (list ?? []).map(p => p.name);
+    } catch {
+      this.printers = [];
+    }
+  }
+
+  ngOnDestroy(): void {
+    for (const k of KINDS) clearTimeout(this.timers[k]);
+  }
+
+  /** Printers to offer: the installed ones plus the saved one if it is not installed here. */
+  printerOptions(kind: TemplateKind): string[] {
+    const cur = this.draft[kind].printer;
+    return cur && !this.printers.includes(cur) ? [cur, ...this.printers] : this.printers;
+  }
+
+  errors(): Record<string, string> {
+    return validateSettings(this.draft);
+  }
+
+  canSave(): boolean {
+    return !this.saving
+      && Object.keys(this.errors()).length === 0
+      && KINDS.every(k => !this.compileErrors[k]);
+  }
+
+  onSourceChange(kind: TemplateKind, text: string): void {
+    this.sources[kind] = text;
+    this.compileErrors[kind] = templateError(text);
+    this.schedulePreview(kind);
+  }
+
+  /** Paper size changes re-render the preview too. */
+  onSizeChange(kind: TemplateKind): void {
+    this.schedulePreview(kind);
+  }
+
+  setAutoHeight(on: boolean): void {
+    this.draft.guide.heightMm = on ? 'auto' : 297;
+    this.schedulePreview('guide');
+  }
+
+  insertPlaceholder(kind: TemplateKind, name: string, area: HTMLTextAreaElement): void {
+    const snippet = placeholderSnippet(name);
+    const text = this.sources[kind];
+    const start = area.selectionStart ?? text.length;
+    const end = area.selectionEnd ?? start;
+    this.onSourceChange(kind, text.slice(0, start) + snippet + text.slice(end));
+    setTimeout(() => {
+      area.focus();
+      area.selectionStart = area.selectionEnd = start + snippet.length;
+    });
+  }
+
+  restoreDefault(kind: TemplateKind): void {
+    this.draft[kind].template = '';
+    this.onSourceChange(kind, DEFAULT_TEMPLATES[kind]);
+  }
+
+  private schedulePreview(kind: TemplateKind): void {
+    clearTimeout(this.timers[kind]);
+    this.timers[kind] = setTimeout(() => void this.refreshPreview(kind), PREVIEW_DEBOUNCE_MS);
+  }
+
+  private async refreshPreview(kind: TemplateKind): Promise<void> {
+    if (this.compileErrors[kind]) return; // the error is already shown under the editor
+    const cfg = { ...this.draft[kind] };
+    if (!Number.isFinite(cfg.widthMm) || cfg.widthMm <= 0) return;
+    const r = await this.print.renderTemplatePreview(kind, this.sources[kind], cfg);
+    if (r.ok) {
+      // The HTML went through sanitizeHtml + wrapDocument (CSP: no script, no network) and is
+      // shown only inside <iframe sandbox> (no allow-scripts, no allow-same-origin).
+      this.previews[kind] = this.domSanitizer.bypassSecurityTrustHtml(r.html);
+      this.previewErrors[kind] = '';
+    } else {
+      this.previewErrors[kind] = r.error;
+    }
+  }
+
+  private buildNext(): RegisterSettings {
+    const next = structuredClone(this.draft);
+    for (const k of KINDS) next[k].template = storedTemplate(k, this.sources[k]);
+    return next;
+  }
+
+  async save(): Promise<void> {
+    if (!this.canSave()) return;
+    const next = this.buildNext();
+    const pollChanged = next.pollSeconds !== this.settings.settings().pollSeconds;
+    this.saving = true;
+    try {
+      await this.settings.save(next);
+      if (pollChanged) {
+        // RegisterQueueService reads pollSeconds only at start().
+        this.queue.stop();
+        this.queue.start();
+      }
+      this.toast.success('บันทึกการตั้งค่าแล้ว');
+    } catch (e: any) {
+      // Edits stay in the form so the user can retry.
+      this.toast.error(`บันทึกการตั้งค่าไม่สำเร็จ: ${e?.message ?? e}`, 8000);
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  async testPrint(kind: TemplateKind): Promise<void> {
+    if (this.compileErrors[kind]) return;
+    const r = await this.print.printTemplateSample(kind, this.sources[kind], { ...this.draft[kind] });
+    if (r?.success) this.toast.success(`ส่งพิมพ์ทดสอบ${this.titles[kind]}แล้ว`);
+    else this.toast.error(`พิมพ์ทดสอบไม่สำเร็จ: ${r?.error ?? ''}`, 8000);
+  }
+
+  exportJson(): string {
+    return exportTemplatesJson(this.buildNext());
+  }
+
+  exportFile(): void {
+    const url = URL.createObjectURL(new Blob([this.exportJson()], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'register-templates.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url));
+  }
+
+  /** Applies an exported templates file to the form (not saved until Save). Invalid files change nothing. */
+  importText(text: string): void {
+    const r = parseTemplatesImport(text);
+    if (!r.ok) {
+      this.importError = r.error;
+      this.toast.error(`นำเข้าไม่สำเร็จ: ${r.error}`, 8000);
+      return;
+    }
+    this.importError = '';
+    this.draft.sticker = r.sticker;
+    this.draft.guide = r.guide;
+    for (const k of KINDS) this.onSourceChange(k, editorText(k, r[k].template));
+    this.toast.success('นำเข้าแม่แบบแล้ว กด บันทึก เพื่อใช้งาน');
+  }
+
+  async importFile(input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (file.size > 2_000_000) {
+      this.importError = 'ไฟล์ใหญ่เกินไป';
+      return;
+    }
+    this.importText(await file.text());
+  }
+}
