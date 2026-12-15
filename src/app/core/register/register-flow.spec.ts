@@ -57,15 +57,20 @@ function fakes(over: Partial<Record<string, any>> = {}) {
     closeJob: vi.fn(() => { calls.push('close'); return of({ status: 200 }); }),
     ...over['order'],
   };
-  const print = { printMedicationLabels: vi.fn(async (labels: any[]) => { calls.push('print ' + labels.length); return { success: true }; }), ...over['print'] };
+  const print = {
+    printMedicationLabels: vi.fn(async (labels: any[]) => { calls.push('print ' + labels.length); return { success: true } as { success: boolean; error?: string }; }),
+    printGuideSheet: vi.fn(async (_rx: any) => ({ success: true } as { success: boolean; error?: string })),
+    ...over['print'],
+  };
+  const history = { add: vi.fn() };
   const queue = { addStickers: vi.fn((n: number) => calls.push('stickers ' + n)), refresh: vi.fn(async () => { calls.push('refresh'); }) };
   const toast = { success: vi.fn(), error: vi.fn() };
   const deps: RegisterDeps = {
-    order, print, queue, toast,
+    order, print, queue, toast, history,
     user: () => ({ userID: 'u1', userName: 'User One' }),
     computerName: () => 'PC1',
   };
-  return { deps, order, print, queue, toast, calls, c: new RegisterController(deps) };
+  return { deps, order, print, queue, toast, history, calls, c: new RegisterController(deps) };
 }
 
 describe('RegisterController', () => {
@@ -310,5 +315,177 @@ describe('RegisterController', () => {
     const p2 = c.scanBasket('R9');
     await Promise.all([p1, p2]);
     expect(order.saveRegister).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('RegisterController history', () => {
+  beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => {}));
+  afterEach(() => vi.restoreAllMocks());
+
+  it('records pair, sticker and close with prescription no, basket and user', async () => {
+    const { c, history } = fakes();
+    await c.scanGuide('rx1');
+    await c.scanBasket('R9');
+    await c.close();
+    expect(history.add.mock.calls.map(x => x[0])).toEqual([
+      { prescriptionNo: 'P1', action: 'pair', basketNo: 9, userID: 'u1' },
+      { prescriptionNo: 'P1', action: 'sticker', basketNo: 9, userID: 'u1' },
+      { prescriptionNo: 'P1', action: 'close', basketNo: 9, userID: 'u1' },
+    ]);
+  });
+
+  it('a failed sticker print is not recorded as sticker', async () => {
+    const { c, history } = fakes({ print: { printMedicationLabels: vi.fn(async () => ({ success: false, error: 'off' })) } });
+    await c.scanGuide('rx1');
+    await c.scanBasket('R9');
+    expect(history.add.mock.calls.map(x => x[0].action)).toEqual(['pair']);
+  });
+});
+
+describe('RegisterController reprint (read-only)', () => {
+  beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => {}));
+  afterEach(() => vi.restoreAllMocks());
+
+  const rowsFor = (id: string, no = 'P7') => of({ status: 200, data: [{ _id: 'row1', _id_prescription: id, prescriptionno: no }] });
+
+  it('empty field + loaded prescription: re-fetches by _id and prints the guide sheet', async () => {
+    const { c, order, print, history, toast } = fakes();
+    await c.scanGuide('rx1');
+    order.scanGuideSheet.mockClear();
+    await c.reprintGuide('');
+    expect(order.scanGuideSheet).toHaveBeenCalledWith('rx1', 'PC1');
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(history.add).toHaveBeenCalledWith({ prescriptionNo: 'P1', action: 'guide', userID: 'u1' });
+    expect(c.flow.step).toBe('scan-basket'); // the loaded prescription is untouched
+  });
+
+  it('typed number: resolved with reprintRows then loaded with scanGuideSheet; flow is not changed', async () => {
+    const { c, order, print } = fakes({ order: { reprintRows: vi.fn(() => rowsFor('rxZ')) } });
+    await c.reprintGuide(' P7 ');
+    expect(order.reprintRows).toHaveBeenCalledWith({ prescriptionno: 'P7' });
+    expect(order.scanGuideSheet).toHaveBeenCalledWith('rxZ', 'PC1');
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
+    expect(c.flow.rx).toBeNull();
+  });
+
+  it('typed number matching two prescriptions is refused', async () => {
+    const two = of({ status: 200, data: [{ _id_prescription: 'a' }, { _id_prescription: 'b' }] });
+    const { c, print, toast } = fakes({ order: { reprintRows: vi.fn(() => two) } });
+    await c.reprintGuide('P7');
+    expect(print.printGuideSheet).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalled();
+  });
+
+  it('a typed guide barcode that is not a prescription number still prints', async () => {
+    const { c, order, print } = fakes();
+    await c.reprintGuide('gd4|rx1');
+    expect(order.scanGuideSheet).toHaveBeenCalledWith('rx1', 'PC1');
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
+  });
+
+  it('nothing typed and nothing loaded -> error, no request', async () => {
+    const { c, order, print, toast } = fakes();
+    await c.reprintGuide('  ');
+    expect(order.scanGuideSheet).not.toHaveBeenCalled();
+    expect(order.reprintRows).not.toHaveBeenCalled();
+    expect(print.printGuideSheet).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('prescription not found -> error, nothing printed or recorded', async () => {
+    const { c, print, history, toast } = fakes({ order: {
+      reprintRows: vi.fn(() => of({ status: 200, data: [] })),
+      scanGuideSheet: vi.fn(() => of({ status: 404, data: [] })),
+    } });
+    await c.reprintGuide('NOPE');
+    expect(print.printGuideSheet).not.toHaveBeenCalled();
+    expect(history.add).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalled();
+  });
+
+  it('print failure (result or throw) shows an error, records nothing, and can be retried', async () => {
+    const printGuideSheet = vi.fn()
+      .mockResolvedValueOnce({ success: false, error: 'printer off' })
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValue({ success: true });
+    const { c, history, toast } = fakes({ print: { printGuideSheet } });
+    await c.scanGuide('rx1');
+    await c.reprintGuide('');
+    await c.reprintGuide('');
+    expect(toast.error).toHaveBeenCalledTimes(2);
+    expect(history.add).not.toHaveBeenCalled();
+    expect(c.busy).toBe(false);
+    await c.reprintGuide('');
+    expect(history.add).toHaveBeenCalledTimes(1);
+  });
+
+  it('double click prints once', async () => {
+    const { c, print } = fakes();
+    await c.scanGuide('rx1');
+    const p1 = c.reprintGuide('');
+    const p2 = c.reprintGuide('');
+    await Promise.all([p1, p2]);
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
+  });
+
+  it('reprint sticker prints only the ticked rows, records it, does not count stickers', async () => {
+    const { c, print, queue, history } = fakes();
+    await c.scanGuide('rx1');
+    await c.scanBasket('R9');
+    print.printMedicationLabels.mockClear();
+    queue.addStickers.mockClear();
+    history.add.mockClear();
+    c.selectNone();
+    c.toggle('b');
+    await c.reprintStickers();
+    const labels = print.printMedicationLabels.mock.calls[0][0];
+    expect(labels.map((l: any) => l.drug._id)).toEqual(['b']);
+    expect(queue.addStickers).not.toHaveBeenCalled();
+    expect(history.add).toHaveBeenCalledWith({ prescriptionNo: 'P1', action: 'sticker', basketNo: 9, userID: 'u1' });
+  });
+
+  it('reprint sticker with none ticked prints nothing', async () => {
+    const { c, print, toast } = fakes();
+    await c.scanGuide('rx1');
+    await c.scanBasket('R9');
+    print.printMedicationLabels.mockClear();
+    c.selectNone();
+    await c.reprintStickers();
+    expect(print.printMedicationLabels).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalled();
+  });
+
+  it('sticker print failure -> error, nothing recorded, ticks kept', async () => {
+    const printMedicationLabels = vi.fn()
+      .mockResolvedValueOnce({ success: true })
+      .mockResolvedValueOnce({ success: false, error: 'off' });
+    const { c, history, toast } = fakes({ print: { printMedicationLabels } });
+    await c.scanGuide('rx1');
+    await c.scanBasket('R9');
+    history.add.mockClear();
+    toast.error.mockClear();
+    c.selectNone();
+    c.toggle('a');
+    await c.reprintStickers();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(history.add).not.toHaveBeenCalled();
+    expect(c.checked.has('a')).toBe(true);
+    expect(c.busy).toBe(false);
+  });
+
+  it('reprinting never calls a write method nor counts stickers', async () => {
+    const { c, order, queue } = fakes();
+    await c.scanGuide('rx1');
+    await c.scanBasket('R9');
+    order.saveRegister.mockClear();
+    order.closeJob.mockClear();
+    queue.addStickers.mockClear();
+    await c.reprintGuide('');
+    await c.reprintGuide('P7');
+    await c.reprintStickers();
+    expect(order.saveRegister).not.toHaveBeenCalled();
+    expect(order.closeJob).not.toHaveBeenCalled();
+    expect(queue.addStickers).not.toHaveBeenCalled();
   });
 });

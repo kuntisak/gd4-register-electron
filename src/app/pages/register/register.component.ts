@@ -8,12 +8,14 @@ import { AuthService } from '../../core/services/auth.service';
 import { ElectronService } from '../../core/services/electron/electron.service';
 import { SettingsService } from '../../core/services/settings.service';
 import { RegisterController } from '../../core/register/register-flow';
+import { HistoryService, HistoryEntry } from '../../core/register/history';
+import { HistoryDialogComponent } from './history-dialog.component';
 import { createScanBuffer } from '../../core/register/scan-buffer';
 
 @Component({
   selector: 'app-register',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, HistoryDialogComponent],
   templateUrl: './register.component.html',
   styleUrl: './register.component.scss'
 })
@@ -25,13 +27,18 @@ export class RegisterComponent implements OnInit, OnDestroy {
   private auth = inject(AuthService);
   private electron = inject(ElectronService);
   private settings = inject(SettingsService);
+  private history = inject(HistoryService);
 
   @ViewChild('guideInput') guideInput?: ElementRef<HTMLInputElement>;
   @ViewChild('basketInput') basketInput?: ElementRef<HTMLInputElement>;
 
   readonly c = new RegisterController({
     order: this.order,
-    print: { printMedicationLabels: labels => this.print.printMedicationLabels(labels) },
+    print: {
+      printMedicationLabels: labels => this.print.printMedicationLabels(labels),
+      printGuideSheet: rx => this.print.printGuideSheet(rx),
+    },
+    history: this.history,
     queue: this.queue,
     toast: this.toast,
     user: () => {
@@ -43,6 +50,9 @@ export class RegisterComponent implements OnInit, OnDestroy {
 
   guideCode = '';
   basketCode = '';
+  rxNo = '';
+  showHistory = false;
+  historyRows: HistoryEntry[] = [];
   elapsed = '00:00';
   version = '';
   readonly computerName = this.electron.computerName;
@@ -94,6 +104,20 @@ export class RegisterComponent implements OnInit, OnDestroy {
       this.basketCode = '';
       this.focusGuide();
     }
+  }
+
+  reprintGuide(): void {
+    void this.c.reprintGuide(this.rxNo);
+  }
+
+  reprintSticker(): void {
+    void this.c.reprintStickers();
+  }
+
+  async openHistory(): Promise<void> {
+    await this.history.ready();
+    this.historyRows = this.history.today();
+    this.showHistory = true;
   }
 
   toggleAuto(): void {

@@ -67,12 +67,22 @@
 
   <section class="buttons">
     <button type="button" class="btn" (click)="toggleAuto()">{{ queue.autoOn() ? 'หยุดรับ Auto' : 'เริ่มรับ Auto' }}</button>
+    <button type="button" class="btn" (click)="openHistory()">History</button>
     <button type="button" class="btn primary" (click)="close()" [disabled]="!c.flow.canClose() || c.closing || c.busy">
       {{ c.closing ? 'กำลังปิดงาน...' : 'ปิดงาน' }}
     </button>
     <button type="button" class="btn" (click)="c.selectAll()" [disabled]="c.rightRows().length === 0">Select All</button>
     <button type="button" class="btn" (click)="c.selectNone()" [disabled]="c.rightRows().length === 0">UnSelect All</button>
+    <label class="rxno">เลขที่ใบสั่งยา
+      <input type="text" [(ngModel)]="rxNo" (keyup.enter)="reprintGuide()" [disabled]="c.busy || c.closing" placeholder="เลขที่ใบสั่งยา" />
+    </label>
+    <button type="button" class="btn" (click)="reprintGuide()" [disabled]="c.busy || c.closing || (!rxNo.trim() && !c.flow.rx)">Reprint ใบนำทาง</button>
+    <button type="button" class="btn" (click)="reprintSticker()" [disabled]="c.busy || c.closing || c.checked.size === 0">RePrint Sticker</button>
   </section>
+
+  @if (showHistory) {
+    <app-history-dialog [rows]="historyRows" (closed)="showHistory = false" />
+  }
 
   <footer class="status">
     <span>เครื่อง: {{ computerName }}</span>

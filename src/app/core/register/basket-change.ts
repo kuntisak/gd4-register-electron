@@ -13,6 +13,8 @@ export interface BasketChangeDeps {
   };
   toast: { success(m: string): void; error(m: string): void };
   computerName(): string;
+  history?: { add(e: { prescriptionNo: string; action: 'basket'; basketNo?: number; userID?: string }): void };
+  userID?(): string | undefined;
 }
 
 const errText = (e: any) => e?.message || String(e ?? 'unknown error');
@@ -149,6 +151,11 @@ export class BasketChangeController {
       const basket = this.newBasket;
       await firstValueFrom(this.deps.order.changeBasket(rx, basket));
       this.deps.toast.success(`ย้ายใบสั่งยา ${rx.prescriptionno ?? rx._id} ไปตะกร้า ${basket.no} แล้ว`);
+      try {
+        this.deps.history?.add({ prescriptionNo: String(rx.prescriptionno ?? rx._id), action: 'basket', basketNo: basket.no, userID: this.deps.userID?.() });
+      } catch (err) {
+        console.warn('BasketChange history failed', err);
+      }
       this.reset();
       return true;
     } catch (e) {

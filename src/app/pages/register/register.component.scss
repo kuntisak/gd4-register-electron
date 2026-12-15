@@ -74,6 +74,8 @@
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+  align-items: center;
+  .rxno { display: flex; align-items: center; gap: 6px; font-weight: 600; input { padding: 6px 8px; border: 1px solid var(--vm-text-dim); border-radius: 6px; } }
 }
 
 .btn {

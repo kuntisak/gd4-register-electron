@@ -1,6 +1,7 @@
 import { Observable, firstValueFrom } from 'rxjs';
 import { normalizeScan } from './scan-buffer';
 import { RegisterSaveError } from '../services/order.service';
+import type { HistoryEntry } from './history';
 
 export type FlowStep = 'scan-guide' | 'scan-basket' | 'ready-to-close';
 export type Basket = { rfid: string; no: number };
@@ -46,7 +47,11 @@ export interface RegisterDeps {
     saveRegister(rx: any, basket: Basket, user: RegisterUser): Observable<any>;
     closeJob(rxId: string, user: RegisterUser): Observable<any>;
   };
-  print: { printMedicationLabels(labels: { rx: any; drug: any }[]): Promise<{ success: boolean; error?: string }> };
+  print: {
+    printMedicationLabels(labels: { rx: any; drug: any }[]): Promise<{ success: boolean; error?: string }>;
+    printGuideSheet(rx: any): Promise<{ success: boolean; error?: string }>;
+  };
+  history: { add(e: Omit<HistoryEntry, 'at'>): void };
   queue: { addStickers(n: number): void; refresh(): Promise<void> };
   toast: { success(m: string): void; error(m: string): void };
   user(): RegisterUser | null;
@@ -247,17 +252,102 @@ export class RegisterController {
     this.flow.markPaired();
     this.selectAll();
     this.deps.toast.success(`ใบสั่งยา ${rx.prescriptionno ?? rx._id} เข้าตะกร้า ${basket.no} แล้ว`);
+    this.record('pair', rx, basket.no);
 
     const labels = this.rows().map(drug => ({ rx, drug }));
     try {
       const res = await this.deps.print.printMedicationLabels(labels);
       if (!res?.success) throw new Error(res?.error || 'print failed');
       this.deps.queue.addStickers(labels.length);
+      this.record('sticker', rx, basket.no);
     } catch (e) {
       console.error('Register sticker print error:', e);
       this.deps.toast.error(`พิมพ์สติ๊กเกอร์ไม่สำเร็จ (บันทึกตะกร้าแล้ว) กรุณาพิมพ์ซ้ำ: ${errText(e)}`);
     }
     void this.deps.queue.refresh();
+  }
+
+  private record(action: HistoryEntry['action'], rx: any, basketNo?: number): void {
+    const e: Omit<HistoryEntry, 'at'> = { prescriptionNo: String(rx.prescriptionno ?? rx._id), action };
+    if (basketNo != null && Number.isFinite(basketNo)) e.basketNo = basketNo;
+    const uid = this.deps.user()?.userID;
+    if (uid) e.userID = uid;
+    try {
+      this.deps.history.add(e);
+    } catch (err) {
+      console.warn('Register history failed', err);
+    }
+  }
+
+  /**
+   * Reprint the guide sheet of the typed prescription number (or guide barcode),
+   * or of the loaded prescription when the field is empty. Read-only on the
+   * server: only scanGuideSheet / reprintRows are called, then the printer.
+   * The loaded prescription on screen is never changed.
+   */
+  async reprintGuide(typed: string): Promise<void> {
+    if (this.busy || this.closing) return;
+    const code = normalizeScan(typed);
+    const loaded = this.flow.rx;
+    if (!code && !loaded) {
+      this.deps.toast.error('กรุณากรอกเลขที่ใบสั่งยา หรือสแกนใบนำทางก่อน');
+      return;
+    }
+    this.busy = true;
+    try {
+      let id: string;
+      if (!code || (loaded && (code === String(loaded.prescriptionno) || code === String(loaded._id)))) {
+        id = String(loaded._id);
+      } else {
+        const r = await firstValueFrom(this.deps.order.reprintRows({ prescriptionno: code }));
+        const ids = new Set<string>(
+          (r?.status === 200 && Array.isArray(r.data) ? r.data : [])
+            .filter((x: any) => x?._id_prescription).map((x: any) => String(x._id_prescription)));
+        if (ids.size > 1) {
+          this.deps.toast.error(`เลข ${code} ตรงกับหลายใบสั่งยา กรุณาสแกนใบนำทางแทน`);
+          return;
+        }
+        id = ids.size === 1 ? [...ids][0] : code; // not a number of today: try it as a guide barcode
+      }
+      const res = await firstValueFrom(this.deps.order.scanGuideSheet(id, this.deps.computerName()));
+      const rx = res?.status === 200 ? res.data?.[0] : null;
+      if (!rx?._id) {
+        this.deps.toast.error(`ไม่พบใบสั่งยา ${code || id}`);
+        return;
+      }
+      const out = await this.deps.print.printGuideSheet(rx);
+      if (!out?.success) throw new Error(out?.error || 'print failed');
+      this.deps.toast.success(`พิมพ์ใบนำทาง ${rx.prescriptionno ?? rx._id} ซ้ำแล้ว`);
+      this.record('guide', rx);
+    } catch (e) {
+      console.error('Register reprint guide error:', e);
+      this.deps.toast.error(`พิมพ์ใบนำทางซ้ำไม่สำเร็จ: ${errText(e)}`);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** Reprint stickers of the ticked rows of the loaded prescription. Not counted again. */
+  async reprintStickers(): Promise<void> {
+    if (this.busy || this.closing) return;
+    const rx = this.flow.rx;
+    const labels = this.rows().filter(r => this.checked.has(String(r._id))).map(drug => ({ rx, drug }));
+    if (!rx || labels.length === 0) {
+      this.deps.toast.error('กรุณาเลือกรายการยาที่ต้องการพิมพ์สติ๊กเกอร์');
+      return;
+    }
+    this.busy = true;
+    try {
+      const out = await this.deps.print.printMedicationLabels(labels);
+      if (!out?.success) throw new Error(out?.error || 'print failed');
+      this.deps.toast.success(`พิมพ์สติ๊กเกอร์ซ้ำ ${labels.length} ดวงแล้ว`);
+      this.record('sticker', rx, this.flow.basket?.no);
+    } catch (e) {
+      console.error('Register reprint sticker error:', e);
+      this.deps.toast.error(`พิมพ์สติ๊กเกอร์ซ้ำไม่สำเร็จ: ${errText(e)}`);
+    } finally {
+      this.busy = false;
+    }
   }
 
   async close(): Promise<boolean> {
@@ -275,6 +365,7 @@ export class RegisterController {
         throw new Error(typeof res?.data === 'string' ? res.data : `status ${res?.status}`);
       }
       this.deps.toast.success(`ปิดงาน ใบสั่งยา ${rx.prescriptionno ?? rx._id} แล้ว`);
+      this.record('close', rx, this.flow.basket?.no);
       this.flow.reset();
       this.checked = new Set();
       return true;

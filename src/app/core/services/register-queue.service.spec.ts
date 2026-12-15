@@ -66,6 +66,15 @@ describe('RegisterQueueService', () => {
     expect(day.guides).toEqual(['rx1']);
   });
 
+  it('records an automatic guide print in history; a failed print is not recorded', async () => {
+    print.printGuideSheet = vi.fn().mockResolvedValueOnce({ success: false }).mockResolvedValue({ success: true });
+    make();
+    await svc.refresh(); await flush();
+    expect(files['register-history.json']).toBeUndefined();
+    await svc.refresh(); await flush();
+    expect(files['register-history.json'].map((e: any) => e.action)).toEqual(['guide']);
+  });
+
   it('(b) the same rx on later polls is not printed again', async () => {
     make();
     for (let i = 0; i < 3; i++) { await svc.refresh(); await flush(); }

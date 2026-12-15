@@ -4,6 +4,8 @@ import { OrderService } from '../../core/services/order.service';
 import { ToastService } from '../../core/services/toast.service';
 import { ElectronService } from '../../core/services/electron/electron.service';
 import { BasketChangeController } from '../../core/register/basket-change';
+import { HistoryService } from '../../core/register/history';
+import { AuthService } from '../../core/services/auth.service';
 import { createScanBuffer } from '../../core/register/scan-buffer';
 
 @Component({
@@ -17,6 +19,8 @@ export class BasketManagementComponent implements OnInit {
   private order = inject(OrderService);
   private toast = inject(ToastService);
   private electron = inject(ElectronService);
+  private history = inject(HistoryService);
+  private auth = inject(AuthService);
 
   @ViewChild('rxInput') rxInput?: ElementRef<HTMLInputElement>;
   @ViewChild('basketInput') basketInput?: ElementRef<HTMLInputElement>;
@@ -25,6 +29,8 @@ export class BasketManagementComponent implements OnInit {
     order: this.order,
     toast: this.toast,
     computerName: () => this.electron.computerName,
+    history: this.history,
+    userID: () => { const id = this.auth.getUser()?.userID; return id ? String(id) : undefined; },
   });
 
   rxCode = '';

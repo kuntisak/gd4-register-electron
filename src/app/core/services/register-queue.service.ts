@@ -6,6 +6,7 @@ import { SettingsService } from './settings.service';
 import { ElectronService } from './electron/electron.service';
 import { JsondbService } from './jsondb.service';
 import { PrintLog } from '../register/print-log';
+import { HistoryService } from '../register/history';
 import { nextToPrint } from '../register/queue-poller';
 import { SequentialRunner } from '../register/sequential-runner';
 
@@ -18,6 +19,7 @@ export class RegisterQueueService {
   private settings = inject(SettingsService);
   private electron = inject(ElectronService);
   private log = new PrintLog(inject(JsondbService));
+  private history = inject(HistoryService);
   private runner = new SequentialRunner();
   private logLoaded: Promise<void> | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -90,7 +92,10 @@ export class RegisterQueueService {
     this.runner.enqueue(async () => {
       try {
         const res = await this.print.printGuideSheet(rx);
-        if (res?.success) await this.log.markPrinted(id);
+        if (res?.success) {
+          await this.log.markPrinted(id);
+          this.history.add({ prescriptionNo: String(rx.prescriptionno ?? rx._id), action: 'guide' });
+        }
         else console.warn('RegisterQueueService: guide sheet print failed', res?.error);
       } catch (e) {
         console.warn('RegisterQueueService: guide sheet print failed', e);

@@ -16,8 +16,9 @@ function fakes(over: Record<string, any> = {}) {
     ...over,
   };
   const toast = { success: vi.fn(), error: vi.fn() };
-  const deps: BasketChangeDeps = { order, toast, computerName: () => 'PC1' };
-  return { order, toast, c: new BasketChangeController(deps) };
+  const history = { add: vi.fn() };
+  const deps: BasketChangeDeps = { order, toast, computerName: () => 'PC1', history, userID: () => 'u1' };
+  return { order, toast, history, c: new BasketChangeController(deps) };
 }
 
 describe('BasketChangeController', () => {
@@ -189,5 +190,19 @@ describe('BasketChangeController', () => {
     const { c, order } = fakes();
     await Promise.all([c.onScan('rx1'), c.onScan('rx1')]);
     expect(order.scanGuideSheet).toHaveBeenCalledTimes(1);
+  });
+
+  it('records the basket change in history only after a successful save', async () => {
+    const ok = fakes();
+    await ok.c.onScan('rx1');
+    await ok.c.onScan('R9');
+    await ok.c.confirm();
+    expect(ok.history.add).toHaveBeenCalledWith({ prescriptionNo: 'P1', action: 'basket', basketNo: 9, userID: 'u1' });
+
+    const bad = fakes({ changeBasket: vi.fn(() => throwError(() => new Error('x'))) });
+    await bad.c.onScan('rx1');
+    await bad.c.onScan('R9');
+    await bad.c.confirm();
+    expect(bad.history.add).not.toHaveBeenCalled();
   });
 });
