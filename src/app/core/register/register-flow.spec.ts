@@ -229,6 +229,51 @@ describe('RegisterController', () => {
     expect(c.checked.size).toBe(2);
   });
 
+  it('after pairing, a guide scan and another basket scan are refused (no second save)', async () => {
+    const { c, order, toast } = fakes();
+    await c.scanGuide('rx1');
+    await c.scanBasket('R9');
+    await c.scanGuide('rx1');
+    await c.scanBasket('R8');
+    await c.onScan('rx1');
+    expect(order.saveRegister).toHaveBeenCalledTimes(1);
+    expect(order.scanGuideSheet).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('ปิดงาน'));
+    expect(c.flow.step).toBe('ready-to-close');
+  });
+
+  it('a prescription whose rows already carry a basket loads as paired, never saved again', async () => {
+    const paired = { ...RX, packagemaster: [{ _id: 'a', basketid: 'R9', basketno: '9' }, { _id: 'b', basketid: 'R9', basketno: '9' }] };
+    const { c, order, print } = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [paired] })) } });
+    await c.scanGuide('rx1');
+    expect(c.flow.step).toBe('ready-to-close');
+    expect(c.flow.canClose()).toBe(true);
+    expect(c.rightRows().length).toBe(2);
+    await c.scanBasket('R8');
+    expect(order.saveRegister).not.toHaveBeenCalled();
+    expect(print.printMedicationLabels).not.toHaveBeenCalled();
+  });
+
+  it('while a step-2 retry is pending: other basket and new guide are refused, same basket retries', async () => {
+    let ok = false;
+    const save = vi.fn(() => (ok ? of({ status: 200 }) : throwError(() => new RegisterSaveError('x', 2))));
+    const findBasket = vi.fn((code: string) => of({ status: 200, data: [code === 'R8' ? { rfid: 'R8', no: 8 } : BASKET] }));
+    const { c, order, toast } = fakes({ order: { saveRegister: save, findBasket } });
+    await c.scanGuide('rx1');
+    await c.scanBasket('R9');
+    expect(save).toHaveBeenCalledTimes(2);
+    ok = true;
+    await c.scanBasket('R8');
+    expect(save).toHaveBeenCalledTimes(2);
+    await c.scanGuide('rx2');
+    expect(order.scanGuideSheet).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('บันทึกซ้ำ'));
+    await c.scanBasket('R9');
+    expect(save).toHaveBeenCalledTimes(3);
+    expect((save.mock.calls[2] as any[])[1]).toEqual(BASKET);
+    expect(c.flow.canClose()).toBe(true);
+  });
+
   it('a scan while busy is ignored (no second save)', async () => {
     const { c, order } = fakes();
     await c.scanGuide('rx1');

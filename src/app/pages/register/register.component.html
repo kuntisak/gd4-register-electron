@@ -4,7 +4,7 @@
       <label>
         สแกนใบนำทาง
         <input #guideInput type="text" [(ngModel)]="guideCode" (keyup.enter)="submitGuide()"
-               [disabled]="c.busy || c.closing" placeholder="บาร์โค้ดใบนำทาง" />
+               [disabled]="c.busy || c.closing || c.flow.step === 'ready-to-close' || !!c.pendingBasket" placeholder="บาร์โค้ดใบนำทาง" />
       </label>
       <label>
         สแกนตะกร้า

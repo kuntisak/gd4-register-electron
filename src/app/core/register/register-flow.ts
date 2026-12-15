@@ -100,9 +100,21 @@ export class RegisterController {
     return this.scanGuide(code);
   }
 
+  /** Refusal message when a new guide sheet may not be loaded now, else null. */
+  private guideBlocked(): string | null {
+    if (this.flow.step === 'ready-to-close') return 'ใบสั่งยานี้จับคู่ตะกร้าแล้ว กรุณากด ปิดงาน ก่อนสแกนใบนำทางใบใหม่';
+    if (this.pendingBasket) return 'ยังบันทึกใบสั่งยาไม่สำเร็จ กรุณากด "บันทึกซ้ำ" หรือสแกนตะกร้าเดิมก่อน';
+    return null;
+  }
+
   async scanGuide(raw: string): Promise<void> {
     const code = normalizeScan(raw);
     if (!code || this.busy || this.closing) return;
+    const blocked = this.guideBlocked();
+    if (blocked) {
+      this.deps.toast.error(blocked);
+      return;
+    }
     this.busy = true;
     try {
       const res = await firstValueFrom(this.deps.order.scanGuideSheet(code, this.deps.computerName()));
@@ -112,8 +124,15 @@ export class RegisterController {
         return;
       }
       this.flow.loadPrescription(rx);
-      this.pendingBasket = null;
       this.checked = new Set();
+      // Already paired earlier (e.g. before a restart): show it as paired, never save again.
+      const pairedRow = (rx.packagemaster ?? []).find((p: any) => p?.basketid);
+      if (pairedRow) {
+        this.flow.setBasket({ rfid: String(pairedRow.basketid), no: Number(pairedRow.basketno) });
+        this.flow.markPaired();
+        this.selectAll();
+        this.deps.toast.error(`ใบสั่งยานี้จับคู่ตะกร้า ${pairedRow.basketno} แล้ว กด ปิดงาน เพื่อปิดงาน`);
+      }
     } catch (e) {
       console.error('Register scanGuideSheet error:', e);
       this.deps.toast.error(`ค้นหาใบสั่งยาไม่สำเร็จ: ${errText(e)}`);
@@ -125,8 +144,22 @@ export class RegisterController {
   async scanBasket(raw: string): Promise<void> {
     const code = normalizeScan(raw);
     if (!code || this.busy || this.closing) return;
+    if (this.flow.step === 'ready-to-close') {
+      this.deps.toast.error('ใบสั่งยานี้จับคู่ตะกร้าแล้ว กรุณากด ปิดงาน ก่อน');
+      return;
+    }
     if (this.flow.step !== 'scan-basket' || !this.flow.rx) {
       this.deps.toast.error('กรุณาสแกนใบนำทางก่อน');
+      return;
+    }
+    if (this.pendingBasket) {
+      const p = this.pendingBasket;
+      if (code.toLowerCase() === p.rfid.toLowerCase() || code === String(p.no)) return this.retrySave();
+      this.deps.toast.error(`ยังบันทึกใบสั่งยาไม่สำเร็จ กรุณากด "บันทึกซ้ำ" หรือสแกนตะกร้าเดิม (ตะกร้า ${p.no})`);
+      return;
+    }
+    if ((this.flow.rx.packagemaster ?? []).some((p: any) => p?.basketid)) {
+      this.deps.toast.error('ใบสั่งยานี้มีตะกร้าอยู่แล้ว');
       return;
     }
     this.busy = true;
