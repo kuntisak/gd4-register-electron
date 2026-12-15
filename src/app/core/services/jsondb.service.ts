@@ -1,0 +1,105 @@
+import { Injectable, inject } from '@angular/core';
+import { ElectronService } from './electron/electron.service';
+import { APP_CONFIG } from '../../../environments/environment';
+import { Low } from 'lowdb';
+
+/**
+ * Custom Adapter for lowdb that uses Electron's fs module.
+ * This avoids path/dirname issues in the renderer process.
+ */
+class ElectronJSONFileAdapter {
+  constructor(private filename: string, private fs: any) { }
+
+  async read(): Promise<any> {
+    try {
+      if (this.fs.existsSync(this.filename)) {
+        const data = this.fs.readFileSync(this.filename, 'utf-8');
+        return JSON.parse(data);
+      }
+    } catch (e) {
+      console.error(`Adapter: Error reading ${this.filename}`, e);
+    }
+    return null;
+  }
+
+  async write(data: any): Promise<void> {
+    try {
+      const jsonData = JSON.stringify(data, null, 2);
+      this.fs.writeFileSync(this.filename, jsonData);
+    } catch (e) {
+      console.error(`Adapter: Error writing ${this.filename}`, e);
+    }
+  }
+}
+
+@Injectable({
+  providedIn: 'root'
+})
+export class JsondbService {
+  private electronService = inject(ElectronService);
+
+  /**
+   * Reads data from a JSON file in the db path using lowdb with a custom Electron adapter.
+   */
+  async readdata(filename: string): Promise<any> {
+    if (!this.electronService.isElectron) return null;
+
+    try {
+      const fs = this.electronService.fs;
+      const dbPath = `${APP_CONFIG.dbpath}/${filename}`;
+
+      const adapter = new ElectronJSONFileAdapter(dbPath, fs);
+      const db = new Low(adapter, {});
+      await db.read();
+
+      return db.data;
+    } catch (error) {
+      console.error(`JsondbService: Failed to read ${filename}:`, error);
+      return null;
+    }
+  }
+
+  /**
+   * Writes data to a JSON file in the db path using lowdb with a custom Electron adapter.
+   */
+  async writedata(filename: string, data: any): Promise<void> {
+    if (!this.electronService.isElectron) return;
+    const fs = this.electronService.fs;
+
+    try {
+      const dbDir = APP_CONFIG.dbpath;
+      const dbPath = `${dbDir}/${filename}`;
+
+      // Ensure directory exists
+      if (!fs.existsSync(dbDir)) {
+        fs.mkdirSync(dbDir, { recursive: true });
+      }
+
+      const adapter = new ElectronJSONFileAdapter(dbPath, fs);
+      const db = new Low(adapter, data);
+
+      db.data = data;
+      await db.write();
+
+      console.log(`JsondbService: Data successfully written to ${dbPath}`);
+    } catch (error) {
+      console.error(`JsondbService: Failed to write ${filename}:`, error);
+    }
+  }
+
+  async readsettings() {
+    let data = await this.readdata('settings.json');
+    if (!data || Object.keys(data).length === 0) {
+      data = {
+        "cap_row": 8,
+        "cap_col": 12
+      }
+      await this.writesettings(data);
+    }
+    return data;
+  }
+
+  async writesettings(data: any) {
+    return this.writedata('settings.json', data);
+  }
+}

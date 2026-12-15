@@ -1,0 +1,168 @@
+<div class="reprint-container">
+  <div class="search-header">
+    <h2>Reprint Medication Label</h2>
+    <div class="search-bar">
+      <button class="btn-back" (click)="goBack()">
+        <i class="fas fa-arrow-left"></i>
+      </button>
+      <div class="search-input-wrapper">
+        <i class="fas fa-search"></i>
+        <input type="text" placeholder="Scan Prescription Barcode or Enter No." [(ngModel)]="searchQuery"
+          (keyup.enter)="onSearch()">
+      </div>
+      <button class="btn-search" (click)="onSearch()">Search</button>
+      <!-- <div class="preview-toggle">
+        <label class="switch">
+          <input type="checkbox" [(ngModel)]="isPreviewMode">
+          <span class="slider round"></span>
+        </label>
+        <span class="preview-label">Preview Mode</span>
+      </div> -->
+    </div>
+  </div>
+
+  <div class="loading-bar" *ngIf="isLoading"></div>
+  <div class="error-strip" *ngIf="error">{{ error }}</div>
+
+  <div class="prescription-display" *ngIf="prescription">
+    <div class="detail-top">
+      <div class="user-info">
+        <div class="rx-header">
+          <span class="rx">{{ prescription.ordertype }} {{ prescription.prescriptionno }}</span>
+          <span class="med-count">{{ prescription.drugs.length }} Meds</span>
+          <span class="text-reprint">Reprint</span>
+        </div>
+        <h2 class="name">{{ prescription.patientname }}</h2>
+        <div class="patient-detail">
+          <span class="detail">HN: {{ prescription.hn }} • AN: {{ prescription.an }}</span>
+          <span class="ward text-info ms-2">Ward: {{ prescription.wardname }}</span>
+          <span class="detail ms-3" *ngIf="prescription.genorderdatetime">
+            <i class="far fa-calendar-alt"></i> Order: {{ prescription.genorderdatetime | date:'dd/MM/yyyy HH:mm' }}
+          </span>
+          <span class="detail ms-3" *ngIf="prescription.jobdatetime">
+            <i class="far fa-clock"></i> Job: {{ prescription.jobdatetime | date:'dd/MM/yyyy HH:mm' }}
+          </span>
+        </div>
+        <div class="header-actions" *ngIf="pendingDrugs.length > 0">
+          <button class="btn-print-all" (click)="printAllPending()">
+            <i class="fas fa-print"></i> Print All Pending ({{ pendingDrugs.length }})
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Medication List -->
+    <div class="med-list cabinet-visual">
+      <div class="med-detail-card" *ngFor="let med of sortedDrugs" [class.med-done]="med.jobdatetime">
+        <div class="med-thumb">
+          <div class="thumb-bg"
+            [style.backgroundImage]="'url(' + (med.imageUrl || 'assets/pill-placeholder.png') + ')'"></div>
+          <img [src]="med.imageUrl || 'assets/pill-placeholder.png'" [alt]="med.orderitemname">
+        </div>
+
+        <div class="med-main-info">
+          <div class="name-header">
+            <span>{{ med.orderitemname }}</span>
+            <span class="done-badge" *ngIf="med.jobdatetime"><i class="fas fa-check-circle"></i> Dispensed</span>
+          </div>
+
+          <div class="info-grid">
+            <div class="info-row time" *ngIf="med.jobdatetime">
+              <i class="far fa-clock"></i>
+              <span>{{ med.jobdatetime | date:'HH:mm' }}</span>
+            </div>
+            <div class="info-row location">
+              <i class="fas fa-map-marker-alt"></i>
+              <span class="shelfname">{{ (med.shelfname) }}</span>
+            </div>
+            <div class="info-row code">
+              <i class="fas fa-tag"></i>
+              <span>{{ med.orderitemcode }}</span>
+            </div>
+            <div class="info-row code">
+              <i class="fas fa-tag"></i>
+              <span>{{ med.shelfzone }}</span>
+            </div>
+            <div class="info-row assignment" *ngIf="med.jobdatetime">
+              <i class="fas fa-info-circle"></i>
+              <span class="assigned-text">
+                {{ med.jobdatetime | date:'dd/MM/yyyy HH:mm' }} • {{ med.jobusername }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="dosage-badge">
+          <span class="qty">{{ med.orderqty }}</span>
+          <span class="unit">{{ med.orderunitdesc }}</span>
+        </div>
+
+        <div class="print-action">
+          <!-- <button class="btn-preview" (click)="previewMed(med)" title="ดูตัวอย่างสติกเกอร์">
+            <i class="fas fa-eye"></i>
+          </button> -->
+          <button class="btn-print" (click)="printMed(med)">
+            <i class="fas fa-print"></i>
+            <span>Reprint</span>
+          </button>
+        </div>
+      </div>
+      <div class="shelf"></div>
+    </div>
+  </div>
+
+  <!-- Empty state -->
+  <div class="empty-state" *ngIf="!prescription && !isLoading && !error">
+    <i class="fas fa-barcode fa-4x"></i>
+    <p>Enter a Prescription Number to get started.</p>
+  </div>
+
+  <!-- Login Modal Dialog -->
+  <div class="premium-dialog-overlay" *ngIf="showLoginModal" (click)="cancelLogin()">
+    <div class="premium-dialog-content" (click)="$event.stopPropagation()">
+      <div class="dialog-header">
+        <div class="icon-circle" style="background: rgba(59, 130, 246, 0.1); color: #3b82f6;">
+          <i class="fas fa-user-lock"></i>
+        </div>
+      </div>
+      <div class="dialog-body">
+        <h2 style="color: #1e293b; font-weight: 700; margin-bottom: 8px;">เข้าใช้งานระบบ</h2>
+        <p style="color: #64748b; font-size: 0.95rem; margin-bottom: 20px;">กรุณาสแกนบัตรเจ้าหน้าที่
+          หรือกรอกข้อมูลเพื่อระบุตัวตนในการจัดยา</p>
+
+        <div class="form-group mb-3 text-start">
+          <label for="usernameInput" class="form-label font-weight-bold text-dark"
+            style="display: block; margin-bottom: 6px; font-weight: 600;">ชื่อผู้ใช้งาน / สแกนบัตร</label>
+          <input type="text" id="usernameInput" class="form-control" [(ngModel)]="loginUsername"
+            (keydown.enter)="confirmLogin()" placeholder="สแกนบัตร หรือพิมพ์ชื่อผู้ใช้..."
+            style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #cbd5e1; outline: none;"
+            #usernameInput>
+        </div>
+
+        <div class="form-group mb-3 text-start">
+          <label for="passwordInput" class="form-label font-weight-bold text-dark"
+            style="display: block; margin-bottom: 6px; font-weight: 600;">รหัสผ่าน (หากระบุด้วยตนเอง)</label>
+          <input type="password" id="passwordInput" class="form-control" [(ngModel)]="loginPassword"
+            (keydown.enter)="confirmLogin()" placeholder="รหัสผ่าน..."
+            style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #cbd5e1; outline: none;">
+        </div>
+
+        <div class="alert alert-danger py-2 mt-2" *ngIf="loginErrorMessage"
+          style="color: #ef4444; background: #fef2f2; border: 1px solid #fee2e2; border-radius: 8px; padding: 10px; font-size: 0.9rem; text-align: left;">
+          <i class="fas fa-exclamation-circle me-1"></i> {{ loginErrorMessage }}
+        </div>
+      </div>
+      <div class="dialog-footer" style="display: flex; gap: 12px; margin-top: 24px; justify-content: flex-end;">
+        <button class="btn-dialog btn-secondary" (click)="cancelLogin()"
+          style="padding: 10px 20px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; font-weight: 600;">
+          <span class="btn-text">ยกเลิก</span>
+        </button>
+        <button class="btn-dialog btn-primary" (click)="confirmLogin()" [disabled]="isLoading"
+          style="padding: 10px 20px; border-radius: 8px; border: none; background: #3b82f6; color: #fff; cursor: pointer; font-weight: 600;">
+          <span class="btn-text" *ngIf="!isLoading">เข้าสู่ระบบ</span>
+          <span class="btn-text" *ngIf="isLoading"><i class="fas fa-spinner fa-spin me-1"></i> กำลังโหลด...</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>

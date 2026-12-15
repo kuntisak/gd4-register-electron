@@ -1,0 +1,190 @@
+<div class="login-status-panel" *ngIf="isLoginPage">
+    <div class="network-status" [ngClass]="{'connected': isNetworkConnected, 'disconnected': !isNetworkConnected}"
+        title="Connection to 172.16.11.2">
+        <span class="pulse-ring"></span>
+        <span class="status-text">{{ isNetworkConnected ? 'Online' : 'Offline' }}</span>
+    </div>
+
+    <div class="cabinet-badge">
+        <span class="label">Computer:</span>
+        <strong class="value">{{ devicename || '-' }}</strong>
+    </div>
+</div>
+
+<header class="app-header" *ngIf="!isLoginPage">
+    <!-- Left Side: Brand & Current Cabinet -->
+    <div class="header-left">
+        <button type="button" class="brand" (click)="home()" title="Register Prescription">
+            <img [src]="assetPath + '/logo.png'" alt="GD4">
+            <span class="brand-divider" aria-hidden="true"></span>
+            <img [src]="assetPath + '/logo6.png'" alt="">
+        </button>
+
+        <!-- Cabinet Status -->
+        <div class="cabinet-badge">
+            <span class="icon">
+                <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                    <line x1="9" y1="3" x2="9" y2="21"></line>
+                </svg>
+            </span>
+            <div class="badge-text">
+                <span class="label">เครื่อง</span>
+                <strong class="value">{{ devicename || '-' }}</strong>
+            </div>
+        </div>
+    </div>
+
+    <nav class="header-nav">
+        <a routerLink="/register" routerLinkActive="active">Register Prescription</a>
+        <a routerLink="/baskets" routerLinkActive="active">Basket Management</a>
+        <a routerLink="/settings" routerLinkActive="active" class="gear" title="Settings" aria-label="Settings">&#9881;</a>
+    </nav>
+
+    <!-- Right Side: Clock, Status & Menu -->
+    <div class="header-actions">
+        <!-- Inactivity Timer -->
+        <!-- <div class="inactivity-badge" [ngClass]="{'warning': countdownSeconds <= 60}">
+            <i class="fas fa-hourglass-half text-dark"></i>
+            <span class="timer-val">{{ formatTime(countdownSeconds) }}</span>
+        </div> -->
+
+        <div class="header-clock">
+            <strong class="time">{{ now | date:'HH:mm' }}</strong>
+            <span class="date">{{ dateText }}</span>
+        </div>
+
+        <div class="status-group">
+            <!-- Network Status Indicator -->
+            <div class="network-status"
+                [ngClass]="{'connected': isNetworkConnected, 'disconnected': !isNetworkConnected}"
+                title="Connection to 172.16.10.2">
+                <span class="pulse-ring"></span>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path *ngIf="isNetworkConnected" d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                    <path *ngIf="isNetworkConnected" d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+                    <path *ngIf="isNetworkConnected" d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                    <line x1="12" y1="20" x2="12.01" y2="20"></line>
+
+                    <path *ngIf="!isNetworkConnected" d="M1 1l22 22"></path>
+                    <path *ngIf="!isNetworkConnected" d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path>
+                    <path *ngIf="!isNetworkConnected" d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path>
+                    <path *ngIf="!isNetworkConnected" d="M10.71 5.05A16 16 0 0 1 22.58 9"></path>
+                    <path *ngIf="!isNetworkConnected" d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path>
+                    <path *ngIf="!isNetworkConnected" d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                    <line x1="12" y1="20" x2="12.01" y2="20"></line>
+                </svg>
+                <span class="status-text">{{ isNetworkConnected ? 'Online' : 'Offline' }}</span>
+            </div>
+
+            <div class="version-badge" *ngIf="appVersion">v{{ appVersion }}</div>
+        </div>
+
+        <!-- User Profile & Submenu -->
+        <div class="user-dropdown-container">
+            <div class="user-profile" (click)="toggleSubmenu()">
+                <!-- <div class="avatar">
+                    {{ MY!.fullname.charAt(0) }}
+                </div> -->
+                <!-- <div class="user-details">
+                    <span class="greeting">Menu,</span>
+                    <span class="name">{{ MY!.fullname }}</span>
+                </div> -->
+                <i class="fas fa-bars text-white"></i>
+                <svg class="dropdown-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+            </div>
+
+            <!-- Settings Dropdown -->
+            <div class="dropdown-menu" *ngIf="showSubmenu">
+                <div class="menu-item" routerLink="/settings" (click)="toggleSubmenu()">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="3"></circle>
+                        <path
+                            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z">
+                        </path>
+                    </svg>
+                    Settings
+                </div>
+                <div class="menu-divider"></div>
+                <div class="menu-item logout" (click)="closeApp()">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M18 6L6 18"></path>
+                        <path d="M6 6l12 12"></path>
+                    </svg>
+                    Close Program
+                </div>
+                <div class="menu-item shutdown" (click)="askShutdown()">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
+                        <line x1="12" y1="2" x2="12" y2="12"></line>
+                    </svg>
+                    Shut Down PC
+                </div>
+                <!-- <div class="menu-divider"></div>
+                <div class="menu-item logout" (click)="logout(); toggleSubmenu()">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                        <polyline points="16 17 21 12 16 7"></polyline>
+                        <line x1="21" y1="12" x2="9" y2="12"></line>
+                    </svg>
+                    Log Off
+                </div> -->
+            </div>
+        </div>
+        <!-- Close App Button -->
+        <!-- <button class="header-close-btn" (click)="closeApp()" title="Close Application">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+        </button> -->
+    </div>
+
+    <!-- Exit Confirmation Modal -->
+
+    <!-- Shutdown Confirmation Modal -->
+    <div class="shutdown-overlay" *ngIf="showShutdownConfirm" (click)="cancelShutdown()">
+        <div class="shutdown-card" (click)="$event.stopPropagation()">
+            <div class="shutdown-icon">
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
+                    <line x1="12" y1="2" x2="12" y2="12"></line>
+                </svg>
+            </div>
+            <h3 class="shutdown-title">ปิดเครื่อง / รีสตาร์ท</h3>
+            <p class="shutdown-message">
+                ต้องการปิดเครื่องหรือรีสตาร์ทเครื่องคอมพิวเตอร์ใช่หรือไม่?<br>
+                <span>โปรแกรมทั้งหมดจะถูกปิดทันที</span>
+            </p>
+            <div class="shutdown-actions">
+                <button type="button" class="btn-cancel" (click)="cancelShutdown()">ยกเลิก</button>
+                <button type="button" class="btn-restart" (click)="restartPC()">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="23 4 23 10 17 10"></polyline>
+                        <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                    </svg>
+                    รีสตาร์ท
+                </button>
+                <button type="button" class="btn-confirm" (click)="shutdownPC()">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
+                        <line x1="12" y1="2" x2="12" y2="12"></line>
+                    </svg>
+                    ปิดเครื่อง
+                </button>
+            </div>
+        </div>
+    </div>
+</header>

@@ -1,0 +1,427 @@
+// 🎰 Vending Machine Login — Light Mode
+$primary: #4e6d8c;
+$primary-dark: #3a5570;
+$text-main: #1a1a2e;
+$text-muted: #5c677d;
+$error: #4e6d8c;
+$glass-bg: rgba(255, 255, 255, 0.88);
+$glass-border: rgba(255, 255, 255, 0.6);
+$shadow-xl: 0 20px 48px rgba(78, 109, 140, 0.18), 0 8px 20px rgba(0, 0, 0, 0.1);
+
+.login-page {
+  height: 100vh;
+  width: 100vw;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: url("/assets/medical-login-bg.png") no-repeat center center fixed;
+  background-size: cover;
+  position: relative;
+  overflow: hidden;
+  font-family:
+    "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+}
+
+.background-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(
+    135deg,
+    rgba(78, 109, 140, 0.12) 0%,
+    rgba(249, 168, 37, 0.06) 50%,
+    rgba(0, 0, 0, 0.15) 100%
+  );
+  backdrop-filter: blur(4px);
+  z-index: 1;
+}
+
+.title-container {
+  position: absolute;
+  top: 10px;
+  right: 20px;
+}
+
+.login-card {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 420px;
+  background: $glass-bg;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid $glass-border;
+  border-radius: 28px;
+  padding: 48px;
+  box-shadow: $shadow-xl;
+  animation: fadeInUp 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+
+  .close-app-btn {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    width: 36px;
+    height: 36px;
+    background: rgba(241, 245, 249, 0.8);
+    border: 1px solid rgba(0, 0, 0, 0.05);
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #64748b;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    z-index: 10;
+    outline: none;
+
+    &:hover {
+      background: #fef2f2;
+      color: #ef4444;
+      border-color: rgba(239, 68, 68, 0.2);
+      transform: scale(1.05);
+    }
+
+    &:active {
+      transform: scale(0.95);
+    }
+  }
+
+  .card-header {
+    text-align: center;
+    margin-bottom: 40px;
+
+    .logo {
+      width: 72px;
+      height: 72px;
+      // background: linear-gradient(135deg, $primary 0%, $primary-dark 100%);
+      //   color: white;
+      border-radius: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 24px;
+      //   box-shadow: 0 10px 20px rgba($primary, 0.2);
+    }
+
+    h1 {
+      font-size: 28px;
+      font-weight: 800;
+      color: $text-main;
+      margin-bottom: 8px;
+      letter-spacing: -0.5px;
+    }
+
+    p {
+      font-size: 14px;
+      color: $text-muted;
+      line-height: 1.5;
+    }
+  }
+
+  .app-version {
+    position: absolute;
+    bottom: 12px;
+    right: 20px;
+    font-size: 10px;
+    color: $text-muted;
+    opacity: 0.6;
+    font-weight: 500;
+    pointer-events: none;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+
+    span {
+      margin-left: 4px;
+      opacity: 0.8;
+    }
+  }
+}
+
+.form-group {
+  margin-bottom: 24px;
+
+  label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: $text-main;
+    margin-bottom: 10px;
+    padding-left: 4px;
+  }
+
+  .input-wrapper {
+    position: relative;
+    display: flex;
+    align-items: center;
+
+    .field-icon {
+      position: absolute;
+      left: 16px;
+      color: $text-muted;
+      transition: color 0.3s;
+    }
+
+    input {
+      width: 100%;
+      height: 52px;
+      background: rgba(241, 245, 249, 0.7);
+      border: 2px solid transparent;
+      border-radius: 14px;
+      padding: 0 16px 0 46px;
+      font-size: 15px;
+      color: $text-main;
+      transition: all 0.3s;
+      outline: none;
+
+      &:focus {
+        background: #fff;
+        border-color: $primary;
+        box-shadow: 0 0 0 4px rgba($primary, 0.1);
+
+        ~ .field-icon {
+          color: $primary;
+        }
+      }
+
+      &::placeholder {
+        color: #94a3b8;
+      }
+    }
+  }
+}
+
+.login-btn {
+  width: 100%;
+  height: 54px;
+  background: linear-gradient(to right, $primary, $primary-dark);
+  color: white;
+  border: none;
+  border-radius: 14px;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.3s;
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 15px -3px rgba($primary, 0.3);
+
+  &:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: 0 15px 25px -5px rgba($primary, 0.4);
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  &:disabled {
+    opacity: 0.7;
+    cursor: not-allowed;
+  }
+}
+
+.error-container {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  background: rgba($error, 0.1);
+  border-radius: 10px;
+  color: $error;
+  font-size: 13px;
+  font-weight: 500;
+  margin-bottom: 24px;
+  animation: shake 0.4s ease-in-out;
+}
+
+.barcode-alert {
+  position: absolute;
+  bottom: -60px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 80%;
+  background: #10b981;
+  color: white;
+  padding: 12px 20px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 10px 15px rgba(16, 185, 129, 0.3);
+  animation: slideUpIn 0.5s forwards;
+
+  .pulse-ring {
+    width: 10px;
+    height: 10px;
+    background: white;
+    border-radius: 50%;
+    animation: badgePulse 1.5s infinite;
+  }
+}
+
+// Animations
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideUpIn {
+  to {
+    bottom: 20px;
+  }
+}
+
+@keyframes badgePulse {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.7);
+  }
+  70% {
+    transform: scale(1);
+    box-shadow: 0 0 0 10px rgba(255, 255, 255, 0);
+  }
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0);
+  }
+}
+
+@keyframes shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-5px);
+  }
+  75% {
+    transform: translateX(5px);
+  }
+}
+
+.spinner {
+  width: 20px;
+  height: 20px;
+  border: 3px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 480px) {
+  .login-card {
+    padding: 32px 24px;
+    margin: 16px;
+  }
+}
+
+// Modal Styles
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background: rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(8px);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: fadeIn 0.3s ease-out;
+}
+
+.modal-card {
+  background: white;
+  border-radius: 24px;
+  padding: 32px;
+  width: 90%;
+  max-width: 400px;
+  text-align: center;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+  animation: scaleIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  .modal-icon {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 20px;
+
+    &.warning {
+      background: #fffbeb;
+      color: #f59e0b;
+    }
+  }
+
+  h2 {
+    margin: 0 0 12px 0;
+    font-size: 20px;
+    font-weight: 700;
+    color: #1e293b;
+  }
+
+  p {
+    margin: 0 0 24px 0;
+    font-size: 14px;
+    color: #64748b;
+    line-height: 1.6;
+  }
+
+  .modal-actions {
+    display: flex;
+    gap: 12px;
+
+    button {
+      flex: 1;
+      height: 48px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+      border: none;
+
+      &.btn-secondary {
+        background: #f1f5f9;
+        color: #475569;
+        &:hover { background: #e2e8f0; }
+      }
+
+      &.btn-danger {
+        background: #ef4444;
+        color: white;
+        &:hover { background: #dc2626; box-shadow: 0 4px 12px rgba(239, 68, 68, 0.2); }
+      }
+    }
+  }
+}
+
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes scaleIn { from { transform: scale(0.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }

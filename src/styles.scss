@@ -1,0 +1,208 @@
+/* You can add global styles to this file, and also import other style files */
+
+// ============================================================
+// 🎰 VENDING MACHINE GLOBAL THEME (LIGHT MODE) — CSS Custom Properties
+// ============================================================
+:root {
+  // Core backgrounds
+  --vm-bg: #f5f5f0; // Warm off-white (machine body)
+  --vm-surface: #ffffff; // Clean white panel
+  --vm-panel: #f0f2f5; // Light chrome panel
+  --vm-chrome: #e8eaed; // Chrome-tinted surface
+
+  // Accent / Brand
+  --vm-primary: #4e6d8c; // Steel gray-blue (primary)
+  --vm-primary-glow: rgba(78, 109, 140, 0.2);
+  --vm-primary-dark: #3a5570; // Deeper gray-blue for hover
+  --vm-primary-light: #eef2f7; // Light gray-blue tint
+  --vm-yellow: #f9a825; // Rich coin-slot amber/gold
+  --vm-yellow-light: #fff8e1; // Light yellow tint
+  --vm-yellow-glow: rgba(249, 168, 37, 0.25);
+  --vm-cyan: #0096c7; // Bold teal-cyan (info / secondary)
+  --vm-cyan-light: #e0f5ff;
+  --vm-green: #0a9e70; // Dispensed / success green
+  --vm-green-light: #e6f9f3;
+  --vm-orange: #fb8500; // Warm amber accent
+
+  // Text
+  --vm-text: #1a1a2e; // Deep navy-black
+  --vm-text-muted: #5c677d; // Slate muted
+  --vm-text-dim: #9aa5b4; // Dimmed label
+
+  // Borders / Dividers
+  --vm-border: #dde1e7;
+  --vm-border-bright: #c8cdd5;
+  --vm-border-primary: rgba(78, 109, 140, 0.25);
+
+  // Shadows
+  --vm-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.08);
+  --vm-shadow-md: 0 4px 16px rgba(0, 0, 0, 0.1);
+  --vm-shadow-primary: 0 4px 20px rgba(78, 109, 140, 0.25);
+  --vm-shadow-panel: 0 2px 12px rgba(0, 0, 0, 0.08);
+
+  // Chrome gradient (light metallic look)
+  --vm-chrome-grad: linear-gradient(135deg, #f5f5f0 0%, #e8eaed 50%, #f0f2f5 100%);
+  --vm-button-grad: linear-gradient(135deg, #4e6d8c 0%, #3a5570 100%);
+  --vm-yellow-grad: linear-gradient(135deg, #f9a825 0%, #fb8500 100%);
+  --vm-header-grad: linear-gradient(90deg, #4e6d8c 0%, #3a5570 40%, #2d4266 100%);
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  font-family: Arial, Helvetica, sans-serif;
+  overflow-y: hidden !important;
+  background-color: var(--vm-bg);
+  color: var(--vm-text);
+}
+
+@font-face {
+  font-family: NotoSansThai;
+  src: url(assets/fonts/NotoSansThai-VariableFont_wdth\,wght.ttf);
+}
+
+* {
+  font-family: NotoSansThai, sans-serif;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  /* IE and Edge */
+  scrollbar-width: none;
+
+  /* Firefox */
+  &::-webkit-scrollbar {
+    display: none;
+    /* Chrome, Safari and Opera */
+  }
+}
+
+/* CAN (MUST) BE REMOVED ! Sample Global style */
+.container {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+
+  background: url(./assets/background.jpg) no-repeat center fixed;
+  -webkit-background-size: cover;
+  /* pour anciens Chrome et Safari */
+  background-size: cover;
+  /* version standardisée */
+
+  .title {
+    color: white;
+    margin: 0;
+    padding: 50px 20px;
+  }
+
+  a {
+    color: #fff !important;
+    text-transform: uppercase;
+    text-decoration: none;
+    background: var(--vm-primary);
+    padding: 20px;
+    border-radius: 5px;
+    display: inline-block;
+    border: none;
+    transition: all 0.4s ease 0s;
+
+    &:hover {
+      background: #fff;
+      color: var(--vm-primary) !important;
+      letter-spacing: 1px;
+      box-shadow: 5px 40px -10px rgba(0, 0, 0, 0.3);
+      transition: all 0.4s ease 0s;
+    }
+  }
+}
+
+.cdk-overlay-pane .mat-datepicker-content {
+  background-color: #dde1e7;
+  border-radius: 24px !important;
+  overflow: hidden;
+
+  box-shadow:
+    0 20px 50px rgba(15, 23, 42, 0.18) !important;
+
+  animation: calendarPopup 0.2s ease;
+}
+
+.cdk-overlay-pane .mat-calendar {
+  width: 520px !important;
+  height: auto !important;
+
+  padding: 18px;
+}
+
+.mat-calendar-header {
+  padding: 12px 12px 20px !important;
+}
+
+.mat-calendar-controls {
+  margin: 0 !important;
+}
+
+.mat-calendar-period-button {
+  font-size: 18px !important;
+  font-weight: 800 !important;
+  color: #0f172a !important;
+}
+
+.mat-calendar-previous-button,
+.mat-calendar-next-button {
+  transform: scale(1.4);
+}
+
+.mat-calendar-table-header th {
+  font-size: 14px !important;
+  font-weight: 800 !important;
+  color: #64748b !important;
+}
+
+.mat-calendar-body-cell-content {
+  width: 48px !important;
+  height: 48px !important;
+
+  line-height: 48px !important;
+
+  font-size: 16px !important;
+  font-weight: 700 !important;
+
+  border-radius: 14px !important;
+
+  transition: all 0.15s ease;
+}
+
+.mat-calendar-body-cell:hover .mat-calendar-body-cell-content {
+  background: rgba(78, 109, 140, 0.08) !important;
+}
+
+.mat-calendar-body-selected {
+  background: #4e6d8c !important;
+  color: white !important;
+}
+
+.mat-calendar-body-today:not(.mat-calendar-body-selected) {
+  border-color: #4e6d8c !important;
+  border: 2px solid #4e6d8c !important;
+}
+
+@keyframes calendarPopup {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+
+@import "@fortawesome/fontawesome-free/css/all.css";
+@import "mdb-angular-ui-kit/assets/scss/mdb.scss";

@@ -1,0 +1,87 @@
+<div class="login-page">
+    <div class="background-overlay"></div>
+    <div class="login-card">
+        <button class="close-app-btn" (click)="closeApp()" title="Close Application">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+        </button>
+        <div class="card-header">
+                    <div class="title-container">
+              <img src="/assets/logo6.png" alt="" style="width: 50px;">
+        </div>
+            <div class="logo">
+                <img src="/assets/logo.png" alt="">
+            </div>
+            <h1>Medicine Cabinet (LED)</h1>
+            <p>กรุณาเข้าสู่ระบบ หรือ สแกนบัตรบุคลากร</p>
+        </div>
+
+        <form (ngSubmit)="onSubmit()" #loginForm="ngForm">
+            <div class="form-group">
+                <label for="username">Username / Staff ID</label>
+                <div class="input-wrapper">
+                    <svg class="field-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                        <circle cx="12" cy="7" r="4"></circle>
+                    </svg>
+                    <input type="text" id="username" name="username" [(ngModel)]="username" #usernameInput required placeholder="Enter username or scan badge" autocomplete="username">
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="password">Password</label>
+                <div class="input-wrapper">
+                    <svg class="field-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                    </svg>
+                    <input type="password" id="password" name="password" [(ngModel)]="password" required placeholder="Enter password">
+                </div>
+            </div>
+
+            <div class="error-container" *ngIf="errorMessage">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="12" y1="8" x2="12" y2="12"></line>
+                    <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                </svg>
+                <span>{{ errorMessage }}</span>
+            </div>
+
+            <button type="submit" class="login-btn" [disabled]="isLoading">
+                <span *ngIf="!isLoading">เข้าสู่ระบบ</span>
+                <span *ngIf="isLoading" class="spinner"></span>
+            </button>
+        </form>
+
+        <div class="barcode-alert" *ngIf="showBarcodeHint">
+            <div class="pulse-ring"></div>
+            <span>Staff Badge Recognized...</span>
+        </div>
+
+        <div class="app-version" *ngIf="appVersion">
+            v{{ appVersion }} <span *ngIf="buildDate">| Build: {{ buildDate }}</span>
+        </div>
+    </div>
+
+    <!-- Exit Confirmation Modal -->
+    <div class="modal-overlay" *ngIf="showExitConfirm" (click)="cancelExit()">
+        <div class="modal-card" (click)="$event.stopPropagation()">
+            <div class="modal-icon warning">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                    <line x1="12" y1="9" x2="12" y2="13"></line>
+                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                </svg>
+            </div>
+            <h2>ยืนยันการปิดโปรแกรม?</h2>
+            <p>คุณแน่ใจหรือไม่ว่าต้องการปิดโปรแกรม Medicine Cabinet?</p>
+            <div class="modal-actions">
+                <button class="btn-secondary" (click)="cancelExit()">ยกเลิก</button>
+                <button class="btn-danger" (click)="confirmExit()">ปิดโปรแกรม</button>
+            </div>
+        </div>
+    </div>
+</div>
