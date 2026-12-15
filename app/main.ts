@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, screen } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
 import { exec } from 'child_process';
+import { initAutoUpdate } from './updater';
 
 // Conditionally load pdf-to-printer only on Windows platforms
 let printerModule: any;
@@ -85,6 +86,8 @@ if (!gotTheLock) {
 
   try {
     ipcMain.handle('app:get-version', () => app.getVersion());
+    // All persisted JSON of this program lives here (used by the renderer).
+    ipcMain.handle('app:get-user-data-path', () => app.getPath('userData'));
     ipcMain.handle('app:get-build-info', () => {
       try {
         const pkgPath = path.join(__dirname, '../package.json');
@@ -238,7 +241,14 @@ if (!gotTheLock) {
     // initialization and is ready to create browser windows.
     // Some APIs can only be used after this event occurs.
     // Added 400 ms to fix the black background issue while using transparent window. More detais at https://github.com/electron/electron/issues/15947
-    app.on('ready', () => setTimeout(createWindow, 400));
+    app.on('ready', () => {
+      setTimeout(createWindow, 400);
+      try {
+        initAutoUpdate(() => win);
+      } catch (e) {
+        console.error('Auto update init failed', e);
+      }
+    });
 
     // Quit when all windows are closed.
     app.on('window-all-closed', () => {

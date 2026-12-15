@@ -13,6 +13,7 @@ const electron_1 = require("electron");
 const path = require("path");
 const fs = require("fs");
 const child_process_1 = require("child_process");
+const updater_1 = require("./updater");
 // Conditionally load pdf-to-printer only on Windows platforms
 let printerModule;
 if (process.platform === 'win32') {
@@ -87,6 +88,8 @@ else {
     }
     try {
         electron_1.ipcMain.handle('app:get-version', () => electron_1.app.getVersion());
+        // All persisted JSON of this program lives here (used by the renderer).
+        electron_1.ipcMain.handle('app:get-user-data-path', () => electron_1.app.getPath('userData'));
         electron_1.ipcMain.handle('app:get-build-info', () => {
             var _a;
             try {
@@ -235,7 +238,15 @@ else {
         // initialization and is ready to create browser windows.
         // Some APIs can only be used after this event occurs.
         // Added 400 ms to fix the black background issue while using transparent window. More detais at https://github.com/electron/electron/issues/15947
-        electron_1.app.on('ready', () => setTimeout(createWindow, 400));
+        electron_1.app.on('ready', () => {
+            setTimeout(createWindow, 400);
+            try {
+                (0, updater_1.initAutoUpdate)(() => win);
+            }
+            catch (e) {
+                console.error('Auto update init failed', e);
+            }
+        });
         // Quit when all windows are closed.
         electron_1.app.on('window-all-closed', () => {
             // On OS X it is common for applications and their menu bar

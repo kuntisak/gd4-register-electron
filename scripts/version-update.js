@@ -4,33 +4,14 @@ const semver = require('semver');
 
 async function updateVersion() {
   try {
-    // =========================
-    // TARGET (opd / ipd)
-    // =========================
-    // deploy config is split per cabinet, so the folder whose versions decide
-    // the next number depends on which one is being deployed. Without this the
-    // lookup below read pkg.deploy.targetDeployPath, which no longer exists,
-    // and every build silently bumped from the local number alone.
-    const target = process.argv[2];
-
-    if (!target) {
-      throw new Error("❌ Please specify deploy target: opd or ipd (e.g. node scripts/version-update.js opd)");
-    }
-
     const pkgPath = path.join(__dirname, '..', 'package.json');
     const pkg = await fs.readJson(pkgPath);
-
-    const deployConfig = pkg.deploy?.[target];
-
-    if (!deployConfig) {
-      throw new Error(`❌ deploy config for target "${target}" not found in package.json (expected pkg.deploy.${target})`);
-    }
-
-    const targetDeployPath = deployConfig.targetDeployPath;
+    const target = process.argv[2];
+    const targetConfig = target ? pkg.deploy?.[target] : undefined;
+    const targetDeployPath = targetConfig?.targetDeployPath || pkg.deploy?.targetDeployPath;
 
     let currentVersion = pkg.version;
     console.log(`📝 Local version: ${currentVersion}`);
-    console.log(`🏥 Deploy target: ${target.toUpperCase()}`);
 
     // 1. Check server for higher versions
     if (targetDeployPath && await fs.pathExists(targetDeployPath)) {
@@ -60,8 +41,8 @@ async function updateVersion() {
 
     // 3. Update build date and deploy info
     const now = new Date().toISOString();
-    pkg.deploy[target].version = pkg.version;
-    pkg.deploy[target].build = now;
+    pkg.deploy.version = pkg.version;
+    pkg.deploy.build = now;
 
     await fs.writeJson(pkgPath, pkg, { spaces: 2 });
     console.log(`🚀 Version bumped to: ${pkg.version}`);
@@ -72,6 +53,10 @@ async function updateVersion() {
     if (await fs.pathExists(appPkgPath)) {
       const appPkg = await fs.readJson(appPkgPath);
       appPkg.version = pkg.version;
+      // The auto updater reads version.json from this URL.
+      if (targetConfig?.publisherURL) {
+        appPkg.updateUrl = targetConfig.publisherURL;
+      }
       await fs.writeJson(appPkgPath, appPkg, { spaces: 2 });
       console.log(`✅ app/package.json synced to: ${pkg.version}`);
     }

@@ -116,6 +116,7 @@
           "options": {
             "runner": "vitest",
             "tsConfig": "src/tsconfig.spec.json",
+            "include": ["**/*.spec.ts", "../app/**/*.spec.ts"],
             "browsers": [
               "chromium"
             ],

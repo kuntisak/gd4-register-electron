@@ -41,6 +41,7 @@
     "electron:build": "npm run web:prod && electron-builder build --publish=never",
     "electron:build:win": "npm run web:prod && electron-builder build --win --publish=never",
     "electron:build:windev": "npm run web:dev && electron-builder build --win --publish=never",
+    "deploy:winapp:register": "node scripts/version-update.js register && npm run electron:build:win && node deploy-winapp.js register",
     "test": "ng test --watch=false",
     "test:watch": "ng test",
     "lint": "ng lint",
@@ -115,6 +116,12 @@
   "browserslist": [
     "last 2 Chrome versions"
   ],
+  "deploy": {
+    "register": {
+      "targetDeployPath": "\\\\172.16.11.4\\install\\register",
+      "publisherURL": "http://172.16.11.4/register"
+    }
+  },
   "build": {
     "appId": "com.gd4.register",
     "productName": "Gd4-Register-Electron",
@@ -124,6 +131,8 @@
     },
     "files": [
       "main.js",
+      "updater.js",
+      "runtime-mode.js",
       "package.json"
     ],
     "extraResources": [

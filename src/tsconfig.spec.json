@@ -10,6 +10,7 @@
   },
   "include": [
     "**/*.spec.ts",
+    "../app/**/*.spec.ts",
     "**/*.d.ts"
   ],
   "exclude": [

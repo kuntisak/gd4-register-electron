@@ -19,8 +19,8 @@
   "win": {
     "icon": "dist/browser/assets/icons/favicon.ico",
     "target": [
-      "portable",
-      "nsis"
+      "nsis",
+      "portable"
     ]
   },
   "portable": {
