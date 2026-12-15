@@ -144,7 +144,12 @@ export class OrderService {
     basket: { rfid: string; no: number },
     user: { userID: string; userName: string }
   ): Observable<any> {
-    const rows = rx.packagemaster.map(p => ({
+    // The backend upserts: a missing/empty id would create a junk document.
+    const pkgs = rx?.packagemaster;
+    if (!rx?._id || !Array.isArray(pkgs) || pkgs.length === 0 || pkgs.some(p => !p?._id) || !basket?.rfid) {
+      return throwError(() => new RegisterSaveError(`cannot save register: missing prescription id, package rows or basket (prescription ${rx?._id})`, 1));
+    }
+    const rows = pkgs.map(p => ({
       _id: p._id,
       basketid: basket.rfid,
       basketno: String(basket.no),
@@ -176,6 +181,9 @@ export class OrderService {
 
   /** ปิดงาน: sets medtransfer* on the prescription's rows. Call for nothing else. */
   closeJob(rxId: string, user: { userID: string; userName: string }): Observable<any> {
+    if (!rxId || !user?.userID) {
+      return throwError(() => new Error('cannot close job: missing prescription id or user id'));
+    }
     return this.http.post(`${this.baseUrl}/order/orderendjob`, {
       _id_prescription: rxId,
       medtransferuserid: user.userID,

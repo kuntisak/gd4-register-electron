@@ -115,4 +115,34 @@ describe('OrderService register calls', () => {
     expect(req.request.body).toEqual({ prescriptionno: 'P1' });
     req.flush({ status: 200, data: [] });
   });
+
+  describe('input guards (no HTTP when input is unusable)', () => {
+    const cases: [string, any, any][] = [
+      ['empty packagemaster', { _id: 'rx1', packagemaster: [] }, BASKET],
+      ['missing packagemaster', { _id: 'rx1' }, BASKET],
+      ['missing rx._id', { _id: '', packagemaster: [{ _id: 'p1' }] }, BASKET],
+      ['row with falsy _id', { _id: 'rx1', packagemaster: [{ _id: 'p1' }, { _id: '' }] }, BASKET],
+      ['empty basket.rfid', RX, { rfid: '', no: 7 }],
+    ];
+    for (const [name, rx, basket] of cases) {
+      it(`saveRegister rejects (step 1) with ${name}`, () => {
+        let err: any;
+        svc.saveRegister(rx, basket, USER).subscribe({ error: e => (err = e) });
+        expect(err?.step).toBe(1);
+        http.verify();
+      });
+    }
+    it('closeJob rejects with empty rxId', () => {
+      let err: any;
+      svc.closeJob('', USER).subscribe({ error: e => (err = e) });
+      expect(err).toBeTruthy();
+      http.verify();
+    });
+    it('closeJob rejects with empty user id', () => {
+      let err: any;
+      svc.closeJob('rx1', { userID: '', userName: 'T' }).subscribe({ error: e => (err = e) });
+      expect(err).toBeTruthy();
+      http.verify();
+    });
+  });
 });
