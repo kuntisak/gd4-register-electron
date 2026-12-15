@@ -34,7 +34,6 @@ export class HeaderComponent implements OnInit, OnDestroy {
   appVersion = '';
 
   MY: any
-  devicename: any
   private pingInterval: any;
   private electronService = inject(ElectronService);
   private router = inject(Router);
@@ -47,6 +46,11 @@ export class HeaderComponent implements OnInit, OnDestroy {
 
   now = new Date();
   private clockInterval: any;
+
+  /** Effective computer name (same value sent to the API); read live from settings. */
+  get computerName(): string {
+    return this.settings.computerName();
+  }
 
   /** Host shown in the connection tooltip. */
   get serverHost(): string {
@@ -144,7 +148,6 @@ export class HeaderComponent implements OnInit, OnDestroy {
     }
 
     this.MY = this.auth.getUser();
-    this.devicename = this.auth.getDeviceName();
 
     if (this.electronService.isElectron) {
       try {
