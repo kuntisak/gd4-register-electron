@@ -2,7 +2,7 @@ import { Component, ElementRef, HostListener, OnInit, ViewChild, inject } from '
 import { FormsModule } from '@angular/forms';
 import { OrderService } from '../../core/services/order.service';
 import { ToastService } from '../../core/services/toast.service';
-import { ElectronService } from '../../core/services/electron/electron.service';
+import { SettingsService } from '../../core/services/settings.service';
 import { BasketChangeController } from '../../core/register/basket-change';
 import { HistoryService } from '../../core/register/history';
 import { AuthService } from '../../core/services/auth.service';
@@ -18,7 +18,7 @@ import { createScanBuffer } from '../../core/register/scan-buffer';
 export class BasketManagementComponent implements OnInit {
   private order = inject(OrderService);
   private toast = inject(ToastService);
-  private electron = inject(ElectronService);
+  private settings = inject(SettingsService);
   private history = inject(HistoryService);
   private auth = inject(AuthService);
 
@@ -28,7 +28,7 @@ export class BasketManagementComponent implements OnInit {
   readonly c = new BasketChangeController({
     order: this.order,
     toast: this.toast,
-    computerName: () => this.electron.computerName,
+    computerName: () => this.settings.computerName(),
     history: this.history,
     userID: () => { const id = this.auth.getUser()?.userID; return id ? String(id) : undefined; },
   });

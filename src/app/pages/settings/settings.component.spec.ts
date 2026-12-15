@@ -12,7 +12,7 @@ import { LIMITS } from './settings-form';
 
 describe('SettingsComponent', () => {
   let stored: RegisterSettings;
-  let settings: { settings: any; save: any };
+  let settings: { settings: any; save: any; computerName: any };
   let print: { renderTemplatePreview: any; printTemplateSample: any };
   let toast: { success: any; error: any };
   let queue: { start: any; stop: any; restart: any };
@@ -26,7 +26,7 @@ describe('SettingsComponent', () => {
         { provide: PrintService, useValue: print },
         { provide: ToastService, useValue: toast },
         { provide: RegisterQueueService, useValue: queue },
-        { provide: ElectronService, useValue: { isElectron: false } },
+        { provide: ElectronService, useValue: { isElectron: false, hostname: () => 'OS-HOST' } },
       ],
     });
     c = TestBed.createComponent(SettingsComponent).componentInstance;
@@ -37,7 +37,11 @@ describe('SettingsComponent', () => {
     stored = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
     stored.guide.template = '<p>{{hn}}</p>';
     const sig = signal(stored);
-    settings = { settings: sig.asReadonly(), save: vi.fn(async () => {}) };
+    settings = {
+      settings: sig.asReadonly(),
+      save: vi.fn(async (n: RegisterSettings) => { sig.set(n); }),
+      computerName: () => sig().computerName.trim() || 'OS-HOST',
+    };
     print = {
       renderTemplatePreview: vi.fn(async () => ({ ok: true, html: '<html></html>' })),
       printTemplateSample: vi.fn(async () => ({ success: true })),
@@ -144,6 +148,29 @@ describe('SettingsComponent', () => {
     expect(queue.restart).not.toHaveBeenCalled();
   });
 
+  it('saves a changed computer name and restarts the queue once', async () => {
+    make();
+    expect(c.hostname).toBe('OS-HOST');
+    c.draft.computerName = 'GD4-OREG-06';
+    await c.save();
+    expect(settings.save.mock.calls[0][0].computerName).toBe('GD4-OREG-06');
+    expect(queue.restart).toHaveBeenCalledTimes(1);
+  });
+
+  it('an unchanged computer name does not restart the queue', async () => {
+    make();
+    c.draft.sticker.copies = 2;
+    await c.save();
+    expect(queue.restart).not.toHaveBeenCalled();
+  });
+
+  it('an invalid computer name blocks Save and is listed in the error summary', () => {
+    make();
+    c.draft.computerName = 'GD4 OREG';
+    expect(c.canSave()).toBe(false);
+    expect(c.errorList().length).toBe(1);
+  });
+
   it('a changed pollSeconds restarts the queue after a successful save', async () => {
     make();
     c.draft.pollSeconds = 20;
@@ -161,7 +188,7 @@ describe('SettingsComponent', () => {
         { provide: PrintService, useValue: print },
         { provide: ToastService, useValue: toast },
         { provide: RegisterQueueService, useValue: queue },
-        { provide: ElectronService, useValue: { isElectron: false } },
+        { provide: ElectronService, useValue: { isElectron: false, hostname: () => 'OS-HOST' } },
       ],
     });
     const f = TestBed.createComponent(SettingsComponent);

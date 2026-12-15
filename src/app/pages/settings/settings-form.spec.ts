@@ -2,7 +2,7 @@ import { DEFAULT_SETTINGS, RegisterSettings } from '../../core/settings/register
 import { DEFAULT_GUIDE_TEMPLATE, DEFAULT_STICKER_TEMPLATE } from '../../core/print/default-templates';
 import {
   LIMITS, clampTemplateSettings, editorText, exportTemplatesJson, parseTemplatesImport,
-  storedTemplate, templateError, validateSettings,
+  storedTemplate, templateError, validateSettings, errorList,
 } from './settings-form';
 
 const clone = (s: RegisterSettings): RegisterSettings => JSON.parse(JSON.stringify(s));
@@ -145,5 +145,31 @@ describe('export / import', () => {
       expect(r.guide.widthMm).toBe(DEFAULT_SETTINGS.guide.widthMm); // negative → mergeWithDefaults default
       expect(r.guide.heightMm).toBe('auto');
     }
+  });
+});
+
+describe('validateSettings computerName', () => {
+  const v = (computerName: any) => validateSettings({ ...DEFAULT_SETTINGS, computerName });
+  it('accepts empty and valid names', () => {
+    expect(v('')).toEqual({});
+    expect(v('GD4-OREG-06')).toEqual({});
+    expect(v('  GD4-OREG-06  ')).toEqual({});
+  });
+  it('rejects spaces, other characters and over 63 chars', () => {
+    expect(v('GD4 OREG')['computerName']).toBeTruthy();
+    expect(v('เครื่อง1')['computerName']).toBeTruthy();
+    expect(v('x'.repeat(64))['computerName']).toBeTruthy();
+  });
+});
+
+describe('errorList', () => {
+  it('lists every validation error with its field label', () => {
+    const list = errorList({ ...DEFAULT_SETTINGS, serverUrl: 'x', pollSeconds: null as any }, { guide: 'bad {{', sticker: '' });
+    expect(list.length).toBe(3);
+    expect(list.join('\n')).toContain('Server URL');
+    expect(list.join('\n')).toContain('ใบนำทาง');
+  });
+  it('is empty for the defaults', () => {
+    expect(errorList(DEFAULT_SETTINGS, { guide: '', sticker: '' })).toEqual([]);
   });
 });

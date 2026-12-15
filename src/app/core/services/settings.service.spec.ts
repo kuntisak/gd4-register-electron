@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { JsondbService } from './jsondb.service';
 import { SettingsService } from './settings.service';
 import { DEFAULT_SETTINGS } from '../settings/register-settings';
+import { ElectronService } from './electron/electron.service';
 
 class FakeDb {
   stored: any = null;
@@ -19,9 +20,11 @@ class FakeDb {
 describe('SettingsService', () => {
   let db: FakeDb;
   let svc: SettingsService;
+  let hostname: () => string;
   beforeEach(() => {
     db = new FakeDb();
-    TestBed.configureTestingModule({ providers: [{ provide: JsondbService, useValue: db }] });
+    hostname = () => 'OS-HOST';
+    TestBed.configureTestingModule({ providers: [{ provide: JsondbService, useValue: db }, { provide: ElectronService, useValue: { hostname: () => hostname() } }] });
     svc = TestBed.inject(SettingsService);
   });
 
@@ -57,7 +60,7 @@ describe('SettingsService', () => {
   it('save then load round-trips', async () => {
     await svc.save({ ...DEFAULT_SETTINGS, pollSeconds: 7, serverUrl: 'http://x:1' });
     TestBed.resetTestingModule();
-    TestBed.configureTestingModule({ providers: [{ provide: JsondbService, useValue: db }] });
+    TestBed.configureTestingModule({ providers: [{ provide: JsondbService, useValue: db }, { provide: ElectronService, useValue: { hostname: () => hostname() } }] });
     const fresh = TestBed.inject(SettingsService);
     await fresh.load();
     expect(fresh.settings().pollSeconds).toBe(7);
@@ -69,5 +72,32 @@ describe('SettingsService', () => {
     db.failWrite = true;
     await expect(svc.save({ ...DEFAULT_SETTINGS, pollSeconds: 99 })).rejects.toThrow('disk full');
     expect(svc.settings()).toBe(before);
+  });
+});
+
+describe('SettingsService.computerName', () => {
+  let db: FakeDb;
+  let svc: SettingsService;
+  let host: () => string;
+  beforeEach(() => {
+    db = new FakeDb();
+    host = () => 'OS-HOST';
+    TestBed.configureTestingModule({
+      providers: [{ provide: JsondbService, useValue: db }, { provide: ElectronService, useValue: { hostname: () => host() } }],
+    });
+    svc = TestBed.inject(SettingsService);
+  });
+  it('is the OS hostname by default', () => {
+    expect(svc.computerName()).toBe('OS-HOST');
+  });
+  it('follows the saved override live', async () => {
+    await svc.save({ ...DEFAULT_SETTINGS, computerName: 'GD4-OREG-06' });
+    expect(svc.computerName()).toBe('GD4-OREG-06');
+    await svc.save({ ...DEFAULT_SETTINGS, computerName: '' });
+    expect(svc.computerName()).toBe('OS-HOST');
+  });
+  it('is UNKNOWN when the hostname cannot be read', () => {
+    host = () => { throw new Error('no os'); };
+    expect(svc.computerName()).toBe('UNKNOWN');
   });
 });

@@ -69,6 +69,11 @@ export class ElectronService {
     }
   }
 
+  /** Raw os.hostname(); may throw or be empty. Use SettingsService.computerName() for API calls. */
+  hostname(): string {
+    return this.os?.hostname() ?? '';
+  }
+
   require(module: string): any {
     return (window as any).require(module);
   }

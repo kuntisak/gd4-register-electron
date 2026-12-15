@@ -21,6 +21,7 @@ describe('RegisterQueueService', () => {
   let svc: RegisterQueueService;
   let autoReceive: boolean;
   let poll: number;
+  let override: string;
 
   function make() {
     TestBed.configureTestingModule({
@@ -28,7 +29,7 @@ describe('RegisterQueueService', () => {
         { provide: OrderService, useValue: order },
         { provide: PrintService, useValue: print },
         { provide: JsondbService, useValue: db },
-        { provide: SettingsService, useValue: { settings: () => ({ pollSeconds: poll, autoReceive }) } },
+        { provide: SettingsService, useValue: { settings: () => ({ pollSeconds: poll, autoReceive }), computerName: () => override || 'PC1' } },
         { provide: ElectronService, useValue: { computerName: 'PC1' } },
       ],
     });
@@ -39,6 +40,7 @@ describe('RegisterQueueService', () => {
     vi.useFakeTimers();
     autoReceive = true;
     poll = 10;
+    override = '';
     files = {};
     db = {
       init: async () => {},
@@ -329,5 +331,32 @@ describe('RegisterQueueService', () => {
     expect(svc.counts().stickers).toBe(5);
     expect(Object.keys(files[PRINTLOG_FILE])).toEqual([d(0)]);
     expect(files[PRINTLOG_FILE][d(0)].stickers).toBe(5);
+  });
+});
+
+describe('RegisterQueueService computer name', () => {
+  it('sends the effective (overridden) computer name to firstzone and countzone', async () => {
+    const order = {
+      getNextRegister: vi.fn(() => of({ status: 201, data: [] })),
+      getRegisterCounts: vi.fn(() => of({ status: 200, data: [] })),
+    };
+    let name = 'GD4-OREG-06';
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: OrderService, useValue: order },
+        { provide: PrintService, useValue: { printGuideSheet: vi.fn() } },
+        { provide: JsondbService, useValue: { init: async () => {}, readdata: async () => null, writedataOrThrow: async () => {} } },
+        { provide: SettingsService, useValue: { settings: () => ({ pollSeconds: 10, autoReceive: false }), computerName: () => name } },
+        { provide: ElectronService, useValue: { computerName: 'OS-HOST' } },
+      ],
+    });
+    const svc = TestBed.inject(RegisterQueueService);
+    await svc.refresh();
+    expect(order.getNextRegister).toHaveBeenCalledWith('GD4-OREG-06');
+    expect(order.getRegisterCounts).toHaveBeenCalledWith('GD4-OREG-06');
+    name = 'GD4-OREG-07';
+    await svc.refresh();
+    expect(order.getNextRegister).toHaveBeenLastCalledWith('GD4-OREG-07');
+    svc.stop();
   });
 });

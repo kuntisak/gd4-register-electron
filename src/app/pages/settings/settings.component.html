@@ -12,6 +12,14 @@
       </button>
     </div>
   </div>
+  @if (!saving && errorList().length) {
+    <div class="error-box save-blockers">
+      บันทึกไม่ได้ เพราะ:
+      <ul>
+        @for (m of errorList(); track m) { <li>{{ m }}</li> }
+      </ul>
+    </div>
+  }
   @if (importError) {
     <div class="error-box">นำเข้าไม่สำเร็จ: {{ importError }}</div>
   }
@@ -26,6 +34,12 @@
       <label>Update URL
         <input type="text" [(ngModel)]="draft.updateUrl" placeholder="http://172.16.11.4/register">
         @if (errors()['updateUrl']; as e) { <small class="err">{{ e }}</small> }
+      </label>
+      <label>ชื่อเครื่อง (Computer name)
+        <input type="text" [(ngModel)]="draft.computerName" maxlength="63" spellcheck="false"
+          [placeholder]="hostname || 'ชื่อเครื่องที่ลงทะเบียนใน API'">
+        <small class="hint">ต้องตรงกับชื่อเครื่องที่ลงทะเบียนใน API ว่างไว้ = ใช้ชื่อเครื่องของ Windows@if (hostname) { ({{ hostname }})}</small>
+        @if (errors()['computerName']; as e) { <small class="err">{{ e }}</small> }
       </label>
       <label>ดึงข้อมูลทุก (วินาที)
         <input type="number" [min]="limits.pollSeconds.min" [max]="limits.pollSeconds.max" [(ngModel)]="draft.pollSeconds">

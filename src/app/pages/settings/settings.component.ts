@@ -9,7 +9,7 @@ import { ElectronService } from '../../core/services/electron/electron.service';
 import { RegisterSettings } from '../../core/settings/register-settings';
 import {
   DEFAULT_TEMPLATES, LIMITS, TemplateKind, editorText, exportTemplatesJson, parseTemplatesImport,
-  storedTemplate, templateError, validateSettings,
+  storedTemplate, templateError, validateSettings, errorList,
 } from './settings-form';
 import { PLACEHOLDERS, placeholderSnippet } from './placeholders';
 
@@ -50,6 +50,8 @@ export class SettingsComponent implements OnInit, OnDestroy {
   printers: string[] = [];
   importError = '';
   saving = false;
+  /** Detected Windows computer name, shown as the placeholder of the computer name field. */
+  readonly hostname = (() => { try { return this.electron.hostname?.() || ''; } catch { return ''; } })();
 
   private timers: Partial<Record<TemplateKind, ReturnType<typeof setTimeout>>> = {};
 
@@ -86,6 +88,11 @@ export class SettingsComponent implements OnInit, OnDestroy {
 
   errors(): Record<string, string> {
     return validateSettings(this.draft);
+  }
+
+  /** Every reason Save is disabled (shown under the Save button). */
+  errorList(): string[] {
+    return errorList(this.draft, this.compileErrors);
   }
 
   canSave(): boolean {
@@ -157,13 +164,12 @@ export class SettingsComponent implements OnInit, OnDestroy {
     if (!this.canSave()) return;
     const next = this.buildNext();
     const pollChanged = next.pollSeconds !== this.settings.settings().pollSeconds;
+    const nameBefore = this.settings.computerName();
     this.saving = true;
     try {
       await this.settings.save(next);
-      if (pollChanged) {
-        // RegisterQueueService reads pollSeconds only at start().
-        this.queue.restart();
-      }
+      // The queue reads pollSeconds only when armed; a new computer name needs fresh counts/lists now.
+      if (pollChanged || this.settings.computerName() !== nameBefore) this.queue.restart();
       this.toast.success('บันทึกการตั้งค่าแล้ว');
     } catch (e: any) {
       // Edits stay in the form so the user can retry.

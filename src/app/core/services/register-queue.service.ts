@@ -3,7 +3,6 @@ import { firstValueFrom, timeout } from 'rxjs';
 import { OrderService } from './order.service';
 import { PrintService } from './print.service';
 import { SettingsService } from './settings.service';
-import { ElectronService } from './electron/electron.service';
 import { JsondbService } from './jsondb.service';
 import { PrintLog } from '../register/print-log';
 import { HistoryService } from '../register/history';
@@ -17,7 +16,6 @@ export class RegisterQueueService {
   private order = inject(OrderService);
   private print = inject(PrintService);
   private settings = inject(SettingsService);
-  private electron = inject(ElectronService);
   private log = new PrintLog(inject(JsondbService));
   private history = inject(HistoryService);
   private runner = new SequentialRunner();
@@ -88,7 +86,7 @@ export class RegisterQueueService {
     try {
       await this.ensureLog();
       if (gen !== this.gen) return;
-      const name = this.electron.computerName;
+      const name = this.settings.computerName();
       const ms = Math.min(this.settings.settings().pollSeconds * 1000, 8000);
       const [next, counts] = await Promise.all([
         firstValueFrom(this.order.getNextRegister(name).pipe(timeout(ms))),

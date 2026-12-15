@@ -1,12 +1,14 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { JsondbService } from './jsondb.service';
-import { DEFAULT_SETTINGS, RegisterSettings, mergeWithDefaults } from '../settings/register-settings';
+import { ElectronService } from './electron/electron.service';
+import { DEFAULT_SETTINGS, RegisterSettings, mergeWithDefaults, resolveComputerName } from '../settings/register-settings';
 
 export const SETTINGS_FILE = 'register-settings.json';
 
 @Injectable({ providedIn: 'root' })
 export class SettingsService {
   private db = inject(JsondbService);
+  private electron = inject(ElectronService);
   private readonly _settings = signal<RegisterSettings>(DEFAULT_SETTINGS);
   readonly settings = this._settings.asReadonly();
 
@@ -29,6 +31,11 @@ export class SettingsService {
     await this.db.init();
     await this.db.writedataOrThrow(SETTINGS_FILE, clean);
     this._settings.set(clean);
+  }
+
+  /** The ONE place that decides the computer name sent to the API (reactive: reads the settings signal). */
+  computerName(): string {
+    return resolveComputerName(this._settings().computerName, () => this.electron.hostname());
   }
 
   /** serverUrl without trailing slashes; read at call time. */

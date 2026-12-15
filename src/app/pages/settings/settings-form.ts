@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, PrintTemplateSettings, RegisterSettings, mergeWithDefaults } from '../../core/settings/register-settings';
+import { DEFAULT_SETTINGS, PrintTemplateSettings, RegisterSettings, mergeWithDefaults, COMPUTER_NAME_RE } from '../../core/settings/register-settings';
 import { DEFAULT_GUIDE_TEMPLATE, DEFAULT_STICKER_TEMPLATE } from '../../core/print/default-templates';
 import { compileTemplate } from '../../core/print/template-engine';
 
@@ -36,6 +36,8 @@ export function validateSettings(s: RegisterSettings): Record<string, string> {
   const e: Record<string, string> = {};
   if (!isHttpUrl(s.serverUrl)) e['serverUrl'] = 'ต้องเป็น URL http:// หรือ https://';
   if (!isHttpUrl(s.updateUrl)) e['updateUrl'] = 'ต้องเป็น URL http:// หรือ https://';
+  const cn = typeof s.computerName === 'string' ? s.computerName.trim() : '';
+  if (cn && !COMPUTER_NAME_RE.test(cn)) e['computerName'] = 'ใช้ได้เฉพาะ A-Z a-z 0-9 . _ - ไม่เกิน 63 ตัว ไม่มีช่องว่าง';
   const p = LIMITS.pollSeconds;
   if (!inRange(s.pollSeconds, p)) e['pollSeconds'] = `ต้องเป็นตัวเลข ${p.min}-${p.max} วินาที`;
   for (const kind of ['sticker', 'guide'] as TemplateKind[]) {
@@ -47,6 +49,26 @@ export function validateSettings(s: RegisterSettings): Record<string, string> {
     if (!inRange(t.copies, c) || !Number.isInteger(t.copies)) e[`${kind}.copies`] = `จำนวนสำเนา ${c.min}-${c.max}`;
   }
   return e;
+}
+
+const TITLES: Record<TemplateKind, string> = { guide: 'ใบนำทาง', sticker: 'สติกเกอร์' };
+const FIELD_LABELS: Record<string, string> = {
+  serverUrl: 'Server URL', updateUrl: 'Update URL', computerName: 'ชื่อเครื่อง', pollSeconds: 'ดึงข้อมูลทุก (วินาที)',
+  widthMm: 'กว้าง (มม.)', heightMm: 'สูง (มม.)', copies: 'จำนวนสำเนา',
+};
+
+/** Human-readable list of everything that currently blocks Save. */
+export function errorList(s: RegisterSettings, compileErrors: Record<TemplateKind, string>): string[] {
+  const out: string[] = [];
+  for (const [key, msg] of Object.entries(validateSettings(s))) {
+    const [a, b] = key.split('.');
+    const label = b ? `${TITLES[a as TemplateKind]}: ${FIELD_LABELS[b] ?? b}` : FIELD_LABELS[a] ?? a;
+    out.push(`${label} — ${msg}`);
+  }
+  for (const k of ['guide', 'sticker'] as TemplateKind[]) {
+    if (compileErrors[k]) out.push(`แม่แบบ${TITLES[k]}ผิดพลาด — ${compileErrors[k]}`);
+  }
+  return out;
 }
 
 /** '' when the template compiles; otherwise the Handlebars error (empty counts as an error). */

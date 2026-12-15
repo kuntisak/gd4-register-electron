@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
+import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { OrderService } from '../../core/services/order.service';
 import { PrintService } from '../../core/services/print.service';
@@ -45,7 +45,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
       const u = this.auth.getUser();
       return u?.userID ? { userID: String(u.userID), userName: String(u.userName ?? '') } : null;
     },
-    computerName: () => this.electron.computerName,
+    computerName: () => this.settings.computerName(),
   });
 
   guideCode = '';
@@ -54,7 +54,8 @@ export class RegisterComponent implements OnInit, OnDestroy {
   historyRows: HistoryEntry[] = [];
   elapsed = '00:00';
   version = '';
-  readonly computerName = this.electron.computerName;
+  /** Live: follows the computerName setting. */
+  readonly computerName = computed(() => this.settings.computerName());
   readonly ip = this.localIp();
   private loadedAt = 0;
   private tick?: ReturnType<typeof setInterval>;

@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, mergeWithDefaults } from './register-settings';
+import { DEFAULT_SETTINGS, mergeWithDefaults, resolveComputerName } from './register-settings';
 
 describe('mergeWithDefaults', () => {
   it('returns defaults for undefined, null and garbage', () => {
@@ -45,5 +45,39 @@ describe('mergeWithDefaults', () => {
   it('requires integer copies', () => {
     expect(mergeWithDefaults({ guide: { copies: 2 } }).guide.copies).toBe(2);
     expect(mergeWithDefaults({ guide: { copies: 1.5 } }).guide.copies).toBe(1);
+  });
+});
+
+describe('computerName setting', () => {
+  it('defaults to empty (use the OS hostname)', () => {
+    expect(mergeWithDefaults({}).computerName).toBe('');
+  });
+  it('keeps a valid name, trimmed', () => {
+    expect(mergeWithDefaults({ computerName: '  GD4-OREG-06 ' }).computerName).toBe('GD4-OREG-06');
+    expect(mergeWithDefaults({ computerName: 'pc_1.local' }).computerName).toBe('pc_1.local');
+  });
+  it('rejects invalid characters, too long names and non-strings', () => {
+    expect(mergeWithDefaults({ computerName: 'GD4 OREG' }).computerName).toBe('');
+    expect(mergeWithDefaults({ computerName: 'a/b' }).computerName).toBe('');
+    expect(mergeWithDefaults({ computerName: 'x'.repeat(64) }).computerName).toBe('');
+    expect(mergeWithDefaults({ computerName: 42 }).computerName).toBe('');
+  });
+});
+
+describe('resolveComputerName', () => {
+  it('uses the override when set', () => {
+    expect(resolveComputerName('GD4-OREG-06', () => 'HOST')).toBe('GD4-OREG-06');
+  });
+  it('blank or whitespace override falls back to the hostname', () => {
+    expect(resolveComputerName('', () => 'HOST')).toBe('HOST');
+    expect(resolveComputerName('   ', () => 'HOST')).toBe('HOST');
+  });
+  it('trims the override', () => {
+    expect(resolveComputerName('  PC9 ', () => 'HOST')).toBe('PC9');
+  });
+  it('gives UNKNOWN when the hostname throws or is empty', () => {
+    expect(resolveComputerName('', () => { throw new Error('no os'); })).toBe('UNKNOWN');
+    expect(resolveComputerName('', () => '')).toBe('UNKNOWN');
+    expect(resolveComputerName('', () => undefined)).toBe('UNKNOWN');
   });
 });
