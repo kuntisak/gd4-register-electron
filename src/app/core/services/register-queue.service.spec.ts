@@ -261,6 +261,44 @@ describe('RegisterQueueService', () => {
     expect(order.getNextRegister).toHaveBeenCalledTimes(3);
   });
 
+  it('restart() keeps autoOn off, uses the new interval and leaves a single timer', async () => {
+    order.getNextRegister = vi.fn(() => empty);
+    make();
+    svc.start(); await flush();
+    svc.setAuto(false);
+    poll = 5;
+    svc.restart(); await flush();
+    expect(svc.autoOn()).toBe(false);
+    expect(order.getNextRegister).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(order.getNextRegister).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(order.getNextRegister).toHaveBeenCalledTimes(5);
+  });
+
+  it('restart() invalidates an in-flight old poll', async () => {
+    let release!: (v: any) => void;
+    let n = 0;
+    order.getNextRegister = vi.fn(() => (n++ === 0 ? new Observable((s: any) => { release = (v) => { s.next(v); s.complete(); }; }) : empty));
+    make();
+    svc.start(); await flush();
+    svc.restart(); await flush();
+    release({ status: 200, data: [rx] }); await flush();
+    expect(print.printGuideSheet).not.toHaveBeenCalled();
+    expect(order.getNextRegister).toHaveBeenCalledTimes(2);
+  });
+
+  it('restart() does not cancel the logout reset of autoOn', async () => {
+    order.getNextRegister = vi.fn(() => empty);
+    make();
+    svc.start(); await flush();
+    svc.setAuto(false);
+    svc.stop();
+    svc.restart(); svc.stop();
+    svc.start(); await flush();
+    expect(svc.autoOn()).toBe(true);
+  });
+
   it('a start() right after stop() is not blocked by the abandoned poll', async () => {
     let n = 0;
     order.getNextRegister = vi.fn(() => (n++ === 0 ? new Observable(() => {}) : empty));

@@ -162,8 +162,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
       await this.settings.save(next);
       if (pollChanged) {
         // RegisterQueueService reads pollSeconds only at start().
-        this.queue.stop();
-        this.queue.start();
+        this.queue.restart();
       }
       this.toast.success('บันทึกการตั้งค่าแล้ว');
     } catch (e: any) {

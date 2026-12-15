@@ -15,7 +15,7 @@ describe('SettingsComponent', () => {
   let settings: { settings: any; save: any };
   let print: { renderTemplatePreview: any; printTemplateSample: any };
   let toast: { success: any; error: any };
-  let queue: { start: any; stop: any };
+  let queue: { start: any; stop: any; restart: any };
   let c: SettingsComponent;
 
   function make() {
@@ -43,7 +43,7 @@ describe('SettingsComponent', () => {
       printTemplateSample: vi.fn(async () => ({ success: true })),
     };
     toast = { success: vi.fn(), error: vi.fn() };
-    queue = { start: vi.fn(), stop: vi.fn() };
+    queue = { start: vi.fn(), stop: vi.fn(), restart: vi.fn() };
   });
   afterEach(() => { vi.useRealTimers(); });
 
@@ -58,6 +58,7 @@ describe('SettingsComponent', () => {
     expect(settings.save.mock.calls[0][0]).toEqual(expected);
     expect(toast.success).toHaveBeenCalled();
     expect(queue.stop).not.toHaveBeenCalled();
+    expect(queue.restart).not.toHaveBeenCalled();
   });
 
   it('(b) width 0 or empty disables Save', () => {
@@ -140,14 +141,16 @@ describe('SettingsComponent', () => {
     expect(c.draft.serverUrl).toBe('http://10.0.0.1:1');
     expect(c.sources.guide).toBe('<b>{{hn}}</b>');
     expect(queue.stop).not.toHaveBeenCalled();
+    expect(queue.restart).not.toHaveBeenCalled();
   });
 
   it('a changed pollSeconds restarts the queue after a successful save', async () => {
     make();
     c.draft.pollSeconds = 20;
     await c.save();
-    expect(queue.stop).toHaveBeenCalledTimes(1);
-    expect(queue.start).toHaveBeenCalledTimes(1);
+    expect(queue.restart).toHaveBeenCalledTimes(1);
+    expect(queue.stop).not.toHaveBeenCalled();
+    expect(queue.start).not.toHaveBeenCalled();
   });
 
   it('renders the previews in sandboxed iframes without scripts or same-origin', async () => {

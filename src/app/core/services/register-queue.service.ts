@@ -40,6 +40,19 @@ export class RegisterQueueService {
       this.resetAuto = false;
       this.autoOn.set(this.settings.settings().autoReceive);
     }
+    this.arm();
+  }
+
+  /** Re-arms the timer with the current pollSeconds (settings save). Keeps autoOn; old polls are abandoned. */
+  restart(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    this.gen++;
+    this.polling = false;
+    this.arm();
+  }
+
+  private arm(): void {
     const s = this.settings.settings().pollSeconds;
     // A non-finite value would make setInterval fire continuously; mergeWithDefaults guarantees >= 3.
     const ms = (Number.isFinite(s) ? Math.max(3, s) : 10) * 1000;
