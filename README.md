@@ -1,183 +1,102 @@
-[![Angular Logo](https://www.vectorlogo.zone/logos/angular/angular-icon.svg)](https://angular.io/) [![Electron Logo](https://www.vectorlogo.zone/logos/electronjs/electronjs-icon.svg)](https://electronjs.org/)
+# Gd4-Register-Electron
 
-![Maintained][maintained-badge]
-[![Make a pull request][prs-badge]][prs]
-[![License][license-badge]](LICENSE.md)
+Desktop program for the GD4 **registration point**. It:
 
-[![Linux Build][linux-build-badge]][linux-build]
-[![MacOS Build][macos-build-badge]][macos-build]
-[![Windows Build][windows-build-badge]][windows-build]
+- polls the server every few seconds (`pollSeconds`, default 10) for the next prescription of this computer and prints its **guide sheet** automatically ("หยุดรับ Auto" pauses it);
+- pairs a prescription with a basket (scan the guide-sheet barcode, scan the basket, save) and prints the drug **stickers**;
+- closes the job (ปิดงาน), reprints guide sheets / stickers, changes the basket of a prescription (Basket Management);
+- keeps a local history of what this machine printed and registered;
+- updates itself from a web folder.
 
-[![Watch on GitHub][github-watch-badge]][github-watch]
-[![Star on GitHub][github-star-badge]][github-star]
-[![Tweet][twitter-badge]][twitter]
+Angular 21 (renderer) + Electron 41 (main process). Not related to the LED cabinet program; it only shares the backend (`robot_backend`).
 
-# Introduction
+## Run, test, build
 
-Bootstrap and package your project with Angular 21 and Electron 40 (Typescript + SASS + Hot Reload) for creating Desktop applications.
-
-Currently runs with:
-
-- Angular v21.2.0
-- Electron v40.6.1
-
-With this sample, you can:
-
-- Run your app in a local development environment with Electron & Hot reload
-- Run your app in a production environment
-- Execute your tests with Vitest and Playwright (E2E)
-- Package your app into an executable file for Linux, Windows & Mac
-
-/!\ Hot reload only pertains to the renderer process. The main electron process is not able to be hot reloaded, only restarted.
-
-## Getting Started
-
-*Clone this repository locally:*
-
-``` bash
-git clone https://github.com/belnadris/angular-electron.git
-```
-
-*Install dependencies with npm (used by Electron renderer process):*
-
-``` bash
+```bash
 npm install
+npm start                 # Angular dev server on :5200 + Electron with hot reload
+npm test                  # Vitest unit tests (ng test --watch=false, headless Chromium)
+npm run build             # main process (tsc) + Angular build into dist/
+npm run electron:build:win  # Windows Setup (NSIS) + Portable exe into release/
 ```
 
-There is an issue with `yarn` and `node_modules` when the application is built by the packager. Please use `npm` as dependencies manager.
+The packaged files are named `Gd4-Register-Electron Setup <version>.exe` and `Gd4-Register-Electron <version>.exe` (portable). App id `com.gd4.register`, so it installs next to the LED program without colliding.
 
-If you want to generate Angular components with Angular-cli , you **MUST** install `@angular/cli` in npm global context.
-Please follow [Angular-cli documentation](https://github.com/angular/angular-cli) if you had installed a previous version of `angular-cli`.
+## Deploy and auto-update
 
-``` bash
-npm install -g @angular/cli
+```bash
+npm run deploy:winapp:register
 ```
 
-*Install NodeJS dependencies with npm (used by Electron main process):*
+bumps the patch version (`scripts/version-update.js register`, never below the highest version already on the server), builds, and copies the exe files plus `version.json` to `deploy.register.targetDeployPath` (`\\172.16.11.4\install\register`), published at `http://172.16.11.4/register`.
 
-``` bash
-cd app/
-npm install
+At start the program reads `<updateUrl>/version.json`; if the version is newer it shows a banner, downloads the Setup (installed copy) or Portable exe (portable copy) and installs it after the user confirms. The update URL is taken from the settings page (`updateUrl`), else from `app/package.json`, else `http://172.16.11.4/register`.
+
+## Where settings and data live
+
+Everything is stored as JSON in Electron's **userData** folder, on Windows `%APPDATA%\Gd4-Register-Electron\`:
+
+| File | Content |
+|---|---|
+| `register-settings.json` | settings page (server URL, update URL, pollSeconds, autoReceive, printers, paper sizes, copies, templates) |
+| `register-history.json` | local history (History button) |
+| `register-printlog.json` | guide sheets already printed today / sticker counter |
+
+A missing or corrupt settings file falls back to the defaults (server `http://192.168.34.246:6426`). `npm start` outside Electron uses `./DB` instead.
+
+## Settings page (⚙ in the header)
+
+- **Server**: server URL and update URL (must be `http://` or `https://`), poll interval (3–600 s; applied immediately after saving), start with Auto on/off.
+- **ใบนำทาง / สติกเกอร์**: printer (list from Windows), width 20–120 mm, height 20–500 mm (guide sheet may be `auto` for a continuous roll), copies 1–10, and the template.
+
+Nothing is stored until **บันทึก** is pressed; if the file cannot be written an error is shown and the form keeps your edits.
+
+### Editing templates
+
+Templates are [Handlebars](https://handlebarsjs.com/guide/) HTML. The editor shows a live preview with sample data at the real paper width.
+
+- A template that does not compile (e.g. an unclosed `{{#each}}`) or is empty shows the error and **cannot be saved**.
+- `<script>`, `on*=` attributes, external links and network access are removed / blocked when printing; use inline `<style>` and `data:` images only.
+- **คืนค่าเริ่มต้น** goes back to the built-in template (the saved value becomes empty = "use default").
+- **ทดสอบพิมพ์** prints the sample on the chosen printer.
+- **Export / Import** saves or loads both templates with their paper settings as one `.json` file (`{ "sticker": {...}, "guide": {...} }`). An imported file is checked (shape, template compiles) and its numbers are clamped to the ranges above; it is applied to the form and stored only when you press บันทึก.
+- If a saved template fails at print time, the program prints with the default template and shows a warning.
+
+Helpers: `{{thaidate value}}` → `05 ม.ค. 2569`, `{{time value "HH:mm"}}`, `{{#if (eq a b)}}`. Use `{{{barcodeSvg}}}` (three braces) for the guide-sheet barcode SVG; everything else with two braces (escaped).
+
+**Guide sheet fields**: `_id`, `prescriptionno`, `patientname`, `hn`, `vn`, `qn`, `age`, `sex`, `weight`, `height`, `rightname`, `wardname`, `doctorname`, `doctorouttypedesc`, `labs`, `zone`, `isExpress`, `confirmuserid`, `genDate`, `genTime`, `printDate`, `printTime`, `pageNo`, `pageCount`, `qrDataUrl`, `barcodeValue`, `barcodeSvg`, and the list `drugs` with `orderitemcode`, `orderitemname`, `orderqty`, `orderunitcode`, `orderunitdesc`, `shelfzone`, `shelfname`, `usage`.
+
+**Sticker fields** (inside `{{#each labels}}`, one sticker per label): `qrDataUrl`, `rduQrDataUrl`, `seq`, `seqmax`, `hn`, `vn`, `ordercreatedate`, `patientname`, `drugName`, `qty`, `unit`, `nameTh`, `hasNameTh`, `instruction`, `frequency`, `freetext1`, `freetext2`, `freetext3`, `freetext5`, `store`, `poison`, `pregnancy`, `edned`, `location`, `printDate`.
+
+Example guide sheet:
+
+```html
+<style>body { font-family: Tahoma; font-size: 12px; } td { padding: 1px 3px; }</style>
+<h3>{{patientname}} HN {{hn}} VN {{vn}}</h3>
+<img src="{{qrDataUrl}}" style="width:25mm">
+<table>
+  {{#each drugs}}
+  <tr><td>{{orderitemname}}</td><td>{{orderqty}} {{orderunitcode}}</td></tr>
+  <tr><td colspan="2">{{usage}}</td></tr>
+  {{/each}}
+</table>
+<div>พิมพ์ {{printDate}} {{printTime}}</div>
+{{{barcodeSvg}}}
 ```
 
-Why two package.json ? This project follow [Electron Builder two package.json structure](https://www.electron.build/tutorials/two-package-structure) in order to optimize final bundle and be still able to use Angular `ng add` feature.
+## Backend endpoints used
 
-## To build for development
+All on the configured server URL (existing `robot_backend` endpoints, nothing new):
 
-- **in a terminal window** -> npm start
-
-Voila! You can use your Angular + Electron app in a local development environment with hot reload!
-
-The application code is managed by `app/main.ts`. In this sample, the app runs with a simple Angular App (http://localhost:4200), and an Electron window. \
-The Angular component contains an example of Electron and NodeJS native lib import. \
-You can disable "Developer Tools" by commenting `win.webContents.openDevTools();` in `app/main.ts`.
-
-## Project structure
-
-| Folder | Description                                      |
-|--------|--------------------------------------------------|
-| app    | Electron main process folder (NodeJS)            |
-| src    | Electron renderer process folder (Web / Angular) |
-
-## How to import 3rd party libraries
-
-This sample project runs in both modes (web and electron). To make this work, **you have to import your dependencies the right way**. \
-
-There are two kind of 3rd party libraries :
-- NodeJS's one - Uses NodeJS core module (crypto, fs, util...)
-    - I suggest you add this kind of 3rd party library in `dependencies` of both `app/package.json` and `package.json (root folder)` in order to make it work in both Electron's Main process (app folder) and Electron's Renderer process (src folder).
-
-Please check `providers/electron.service.ts` to watch how conditional import of libraries has to be done when using NodeJS / 3rd party libraries in renderer context (i.e. Angular).
-
-- Web's one (like bootstrap, material, tailwind...)
-    - It have to be added in `dependencies` of `package.json  (root folder)`
-
-## Add a dependency with ng-add
-
-You may encounter some difficulties with `ng-add` because this project doesn't use the defaults `@angular-builders`. \
-For example you can find [here](HOW_TO.md) how to install Angular-Material with `ng-add`.
-
-## Browser mode
-
-Maybe you only want to execute the application in the browser with hot reload? Just run `npm run ng:serve:web`.
-
-## Included Commands
-
-| Command                  | Description                                                                                           |
-|--------------------------|-------------------------------------------------------------------------------------------------------|
-| `npm run ng:serve`       | Execute the app in the web browser (DEV mode)                                                         |
-| `npm run web:build`      | Build the app that can be used directly in the web browser. Your built files are in the /dist folder. |
-| `npm run electron:local` | Builds your application and start electron locally                                                    |
-| `npm run electron:build` | Builds your application and creates an app consumable based on your operating system                  |
-
-**Your application is optimised. Only /dist folder and NodeJS dependencies are included in the final bundle.**
-
-## Building Flatpak (Linux)
-
-On Linux, `npm run electron:build` produces both an AppImage and a Flatpak. The Flatpak build requires additional tooling:
-
-``` bash
-# Install flatpak and flatpak-builder
-sudo apt install flatpak flatpak-builder
-
-# Add the Flathub remote
-flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-
-# Install the required runtimes
-flatpak install flathub org.freedesktop.Platform//25.08
-flatpak install flathub org.freedesktop.Sdk//25.08
-flatpak install flathub org.electronjs.Electron2.BaseApp//25.08
-```
-
-Once the runtimes are installed, `npm run electron:build` will generate the Flatpak bundle alongside the AppImage in the `release/` folder.
-
-## You want to use a specific lib (like rxjs) in electron main thread ?
-
-YES! You can do it! Just by importing your library in npm dependencies section of `app/package.json` with `npm install --save XXXXX`. \
-It will be loaded by electron during build phase and added to your final bundle. \
-Then use your library by importing it in `app/main.ts` file. Quite simple, isn't it?
-
-## E2E Testing
-
-E2E Test scripts can be found in `e2e` folder.
-
-| Command       | Description               |
-|---------------|---------------------------|
-| `npm run e2e` | Execute end to end tests  |
-
-Note: To make it work behind a proxy, you can add this proxy exception in your terminal  
-`export {no_proxy,NO_PROXY}="127.0.0.1,localhost"`
-
-## Debug with VsCode
-
-[VsCode](https://code.visualstudio.com/) debug configuration is available! In order to use it, you need the extension [Debugger for Chrome](https://marketplace.visualstudio.com/items?itemName=msjsdiag.debugger-for-chrome).
-
-Then set some breakpoints in your application's source code.
-
-Finally from VsCode press **Ctrl+Shift+D** and select **Application Debug** and press **F5**.
-
-Please note that Hot reload is only available in Renderer process.
-
-## Want to use Angular Material ? Ngx-Bootstrap ?
-
-Please refer to [HOW_TO file](./HOW_TO.md)
-
-[maintained-badge]: https://img.shields.io/badge/maintained-yes-brightgreen
-[license-badge]: https://img.shields.io/badge/license-MIT-blue.svg
-[license]: https://github.com/belnadris/angular-electron/blob/main/LICENSE.md
-[prs-badge]: https://img.shields.io/badge/PRs-welcome-red.svg
-[prs]: http://makeapullrequest.com
-
-[linux-build-badge]: https://github.com/belnadris/angular-electron/workflows/Linux%20Build/badge.svg
-[linux-build]: https://github.com/belnadris/angular-electron/actions?query=workflow%3A%22Linux+Build%22
-[macos-build-badge]: https://github.com/belnadris/angular-electron/workflows/MacOS%20Build/badge.svg
-[macos-build]: https://github.com/belnadris/angular-electron/actions?query=workflow%3A%22MacOS+Build%22
-[windows-build-badge]: https://github.com/belnadris/angular-electron/workflows/Windows%20Build/badge.svg
-[windows-build]: https://github.com/belnadris/angular-electron/actions?query=workflow%3A%22Windows+Build%22
-
-[github-watch-badge]: https://img.shields.io/github/watchers/belnadris/angular-electron.svg?style=social
-[github-watch]: https://github.com/belnadris/angular-electron/watchers
-[github-star-badge]: https://img.shields.io/github/stars/belnadris/angular-electron.svg?style=social
-[github-star]: https://github.com/belnadris/angular-electron/stargazers
-[twitter]: https://twitter.com/intent/tweet?text=Check%20out%20angular-electron!%20https://github.com/belnadris/angular-electron%20%F0%9F%91%8D
-[twitter-badge]: https://img.shields.io/twitter/url/https/github.com/belnadris/angular-electron.svg?style=social
+| Endpoint | Use |
+|---|---|
+| `POST /master/login/user`, `POST /master/login` | login |
+| `POST /order/device/all` | name of this computer's device |
+| `POST /packagemaster/order/firstzone` | next prescription to print / register |
+| `POST /packagemaster/countzone` | waiting / total counters |
+| `POST /packagemaster/order/itemidentify` | scanned guide-sheet barcode → prescription |
+| `POST /packagemaster/order/basketrfid`, `POST /process/getnumberbasket` | basket lookup by RFID / number |
+| `POST /packagemaster/updatepackagemaster/update` | write basket + register user/time on the package rows |
+| `POST /order/updaterxopd` | write register user/time on the prescription |
+| `POST /order/orderendjob` | ปิดงาน |
+| `POST /packagemaster/order/orderbasket` | reprint / basket management lookups |

@@ -91,7 +91,7 @@ export class PrintService {
       height: cfg.heightMm === 'auto' ? 0 : cfg.heightMm / 25.4,
       autoHeight: cfg.heightMm === 'auto',
     };
-    return this.electron.ipcRenderer.invoke('print-silent', r.html, cfg.printer, options);
+    return (await this.electron.ipcRenderer.invoke('print-silent', r.html, cfg.printer, options)) as PrintResult;
   }
 
   private async sampleStickerContext() {

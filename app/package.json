@@ -2,8 +2,7 @@
   "name": "gd4-register-electron",
   "description": "GD4 Register by electron",
   "author": {
-    "name": "Maxime GRIS",
-    "email": "maxime.gris@gmail.com"
+    "name": "GD4"
   },
   "version": "1.0.0",
   "main": "main.js",

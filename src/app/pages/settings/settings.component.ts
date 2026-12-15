@@ -60,10 +60,14 @@ export class SettingsComponent implements OnInit, OnDestroy {
     }
   }
 
-  async ngOnInit(): Promise<void> {
+  ngOnInit(): void {
+    void this.loadPrinters();
+  }
+
+  private async loadPrinters(): Promise<void> {
     if (!this.electron.isElectron) return;
     try {
-      const list: { name: string }[] = await this.electron.ipcRenderer.invoke('get-printers');
+      const list = (await this.electron.ipcRenderer.invoke('get-printers')) as { name: string }[];
       this.printers = (list ?? []).map(p => p.name);
     } catch {
       this.printers = [];
