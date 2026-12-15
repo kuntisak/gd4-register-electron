@@ -68,14 +68,16 @@ export class PrintService {
    * Live preview for the settings page: renders `source` (not the saved template) with
    * built-in sample data. A template that does not compile or render is an error here.
    */
-  async renderTemplatePreview(kind: Kind, source: string, cfg: PrintTemplateSettings): Promise<{ ok: true; html: string } | { ok: false; error: string }> {
+  async renderTemplatePreview(kind: Kind, source: string, cfg: PrintTemplateSettings): Promise<{ ok: true; html: string; pages: number } | { ok: false; error: string }> {
     const t = compileTemplate(source);
     if (!t.ok) return t;
     try {
-      const ctx = kind === 'guide'
+      const ctx: any = kind === 'guide'
         ? await buildGuideContext(sampleRx())
         : await this.sampleStickerContext();
-      return { ok: true, html: wrapDocument(sanitizeHtml(t.render(ctx)), cfg.widthMm, cfg.heightMm) };
+      // Sample stickers: one page per label line (a drug can span several), so the preview can page through them.
+      const pages = kind === 'sticker' ? Math.max(1, ctx.labels?.length ?? 1) : 1;
+      return { ok: true, html: wrapDocument(sanitizeHtml(t.render(ctx)), cfg.widthMm, cfg.heightMm), pages };
     } catch (e: any) {
       return { ok: false, error: String(e?.message ?? e) };
     }

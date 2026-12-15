@@ -1,118 +1,324 @@
 <div class="settings-page">
-  <div class="page-head">
-    <h2>ตั้งค่าโปรแกรม</h2>
-    <div class="head-actions">
-      <button type="button" class="btn ghost" (click)="exportFile()">Export แม่แบบ</button>
-      <label class="btn ghost">
-        Import แม่แบบ
-        <input #importInput type="file" accept=".json,application/json" hidden (change)="importFile(importInput)">
-      </label>
-      <button type="button" class="btn primary" [disabled]="!canSave()" (click)="save()">
-        {{ saving ? 'กำลังบันทึก…' : 'บันทึก' }}
-      </button>
-    </div>
-  </div>
-  @if (!saving && errorList().length) {
-    <div class="error-box save-blockers">
-      บันทึกไม่ได้ เพราะ:
-      <ul>
-        @for (m of errorList(); track m) { <li>{{ m }}</li> }
-      </ul>
-    </div>
-  }
-  @if (importError) {
-    <div class="error-box">นำเข้าไม่สำเร็จ: {{ importError }}</div>
-  }
-
-  <section class="card">
-    <h3>เซิร์ฟเวอร์</h3>
-    <div class="grid">
-      <label>Server URL
-        <input type="text" [(ngModel)]="draft.serverUrl" placeholder="http://192.168.34.246:6426">
-        @if (errors()['serverUrl']; as e) { <small class="err">{{ e }}</small> }
-      </label>
-      <label>Update URL
-        <input type="text" [(ngModel)]="draft.updateUrl" placeholder="http://172.16.11.4/register">
-        @if (errors()['updateUrl']; as e) { <small class="err">{{ e }}</small> }
-      </label>
-      <label>ชื่อเครื่อง (Computer name)
-        <input type="text" [(ngModel)]="draft.computerName" maxlength="63" spellcheck="false"
-          [placeholder]="hostname || 'ชื่อเครื่องที่ลงทะเบียนใน API'">
-        <small class="hint">ต้องตรงกับชื่อเครื่องที่ลงทะเบียนใน API ว่างไว้ = ใช้ชื่อเครื่องของ Windows@if (hostname) { ({{ hostname }})}</small>
-        @if (errors()['computerName']; as e) { <small class="err">{{ e }}</small> }
-      </label>
-      <label>ดึงข้อมูลทุก (วินาที)
-        <input type="number" [min]="limits.pollSeconds.min" [max]="limits.pollSeconds.max" [(ngModel)]="draft.pollSeconds">
-        @if (errors()['pollSeconds']; as e) { <small class="err">{{ e }}</small> }
-      </label>
-      <label class="check">
-        <input type="checkbox" [(ngModel)]="draft.autoReceive"> รับ Auto เมื่อเปิดโปรแกรม
-      </label>
-    </div>
-  </section>
-
-  @for (kind of kinds; track kind) {
-    <section class="card template-editor">
-      <h3>{{ titles[kind] }}</h3>
-      <div class="grid">
-        <label>เครื่องพิมพ์
-          <select [(ngModel)]="draft[kind].printer">
-            <option value="">(เครื่องพิมพ์เริ่มต้นของ Windows)</option>
-            @for (p of printerOptions(kind); track p) { <option [value]="p">{{ p }}</option> }
-          </select>
-        </label>
-        <label>กว้าง (มม.)
-          <input type="number" [min]="limits.widthMm.min" [max]="limits.widthMm.max"
-            [(ngModel)]="draft[kind].widthMm" (ngModelChange)="onSizeChange(kind)">
-          @if (errors()[kind + '.widthMm']; as e) { <small class="err">{{ e }}</small> }
-        </label>
-        <label>สูง (มม.)
-          @if (kind === 'guide') {
-            <span class="check inline">
-              <input type="checkbox" [ngModel]="draft.guide.heightMm === 'auto'" (ngModelChange)="setAutoHeight($event)"> auto
-            </span>
-          }
-          @if (draft[kind].heightMm !== 'auto') {
-            <input type="number" [min]="limits.heightMm.min" [max]="limits.heightMm.max"
-              [ngModel]="draft[kind].heightMm" (ngModelChange)="draft[kind].heightMm = $event; onSizeChange(kind)">
-          }
-          @if (errors()[kind + '.heightMm']; as e) { <small class="err">{{ e }}</small> }
-        </label>
-        <label>จำนวนสำเนา
-          <input type="number" [min]="limits.copies.min" [max]="limits.copies.max" [(ngModel)]="draft[kind].copies">
-          @if (errors()[kind + '.copies']; as e) { <small class="err">{{ e }}</small> }
-        </label>
+  <div class="settings-container">
+    <!-- Top Header -->
+    <header class="page-head">
+      <div class="title-block">
+        <div class="title-icon">
+          <i class="fas fa-sliders" aria-hidden="true"></i>
+        </div>
+        <div>
+          <h2>ตั้งค่าโปรแกรม</h2>
+          <p>จัดการการเชื่อมต่อเซิร์ฟเวอร์ เครื่องพิมพ์ และแม่แบบใบนำทาง / สติกเกอร์</p>
+        </div>
       </div>
 
-      <div class="editor-row">
-        <div class="editor-col">
-          <textarea #area class="code" spellcheck="false" [ngModel]="sources[kind]"
-            (ngModelChange)="onSourceChange(kind, $event)"></textarea>
-          @if (compileErrors[kind]) {
-            <div class="error-box">แม่แบบผิดพลาด (บันทึกไม่ได้): {{ compileErrors[kind] }}</div>
+      <div class="head-actions">
+        <button type="button" class="btn ghost" (click)="exportFile()">
+          <i class="fas fa-file-export" aria-hidden="true"></i>
+          <span>Export แม่แบบ</span>
+        </button>
+        <label class="btn ghost">
+          <i class="fas fa-file-import" aria-hidden="true"></i>
+          <span>Import แม่แบบ</span>
+          <input #importInput type="file" accept=".json,application/json" hidden (change)="importFile(importInput)">
+        </label>
+        <button type="button" class="btn primary" [disabled]="!canSave()" (click)="save()">
+          <i class="fas fa-floppy-disk" aria-hidden="true"></i>
+          <span>{{ saving ? 'กำลังบันทึก…' : 'บันทึกการตั้งค่า' }}</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Validation / Import Alerts -->
+    @if (!saving && errorList().length) {
+      <div class="alert-box error save-blockers" role="alert">
+        <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
+        <div>
+          <strong>ไม่สามารถบันทึกได้ เนื่องจาก:</strong>
+          <ul>
+            @for (m of errorList(); track m) { <li>{{ m }}</li> }
+          </ul>
+        </div>
+      </div>
+    }
+    @if (importError) {
+      <div class="alert-box error" role="alert">
+        <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+        <div><strong>นำเข้าไม่สำเร็จ:</strong> {{ importError }}</div>
+      </div>
+    }
+
+    <!-- Segmented Tabs -->
+    <nav class="tabs" role="tablist" aria-label="หมวดการตั้งค่า">
+      @for (t of tabs; track t.id) {
+        <button type="button" role="tab" class="tab"
+          [class.active]="tab === t.id"
+          [class.has-error]="tabHasError(t.id)"
+          [attr.aria-selected]="tab === t.id"
+          (click)="tab = t.id">
+          @switch (t.id) {
+            @case ('server') { <i class="fas fa-server" aria-hidden="true"></i> }
+            @case ('guide') { <i class="fas fa-file-lines" aria-hidden="true"></i> }
+            @case ('sticker') { <i class="fas fa-tags" aria-hidden="true"></i> }
           }
-          <div class="row-actions">
-            <button type="button" class="btn ghost" (click)="restoreDefault(kind)">คืนค่าเริ่มต้น</button>
-            <button type="button" class="btn ghost" [disabled]="!!compileErrors[kind]" (click)="testPrint(kind)">ทดสอบพิมพ์</button>
+          <span>{{ t.label }}</span>
+        </button>
+      }
+    </nav>
+
+    <!-- TAB 1: SERVER & QUEUE -->
+    @if (tab === 'server') {
+      <div class="server-layout">
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <i class="fas fa-network-wired" aria-hidden="true"></i>
+              <h3>การเชื่อมต่อและข้อมูลเครื่อง</h3>
+            </div>
+            <span class="card-desc">กำหนดปลายทาง API เซิร์ฟเวอร์ อัปเดตโปรแกรม และชื่อเครื่องประจำจุด</span>
           </div>
-          <details class="placeholders">
-            <summary>ช่องข้อมูลที่ใช้ได้ (คลิกเพื่อแทรก)</summary>
-            <ul>
-              @for (p of placeholders[kind]; track p.name) {
-                <li><button type="button" (click)="insertPlaceholder(kind, p.name, area)"><code>{{ p.name }}</code></button> {{ p.desc }}</li>
-              }
-            </ul>
-          </details>
-        </div>
-        <div class="preview-col">
-          <div class="preview-label">ตัวอย่าง (ข้อมูลตัวอย่าง)</div>
-          @if (previewErrors[kind]) { <div class="error-box">{{ previewErrors[kind] }}</div> }
-          <iframe class="preview" sandbox [title]="'ตัวอย่าง' + titles[kind]"
-            [style.width.mm]="draft[kind].widthMm"
-            [style.height]="draft[kind].heightMm === 'auto' ? '640px' : draft[kind].heightMm + 'mm'"
-            [srcdoc]="previews[kind] ?? ''"></iframe>
-        </div>
+
+          <div class="form-grid two-col">
+            <label class="field">
+              <span class="field-label">Server URL</span>
+              <div class="input-icon">
+                <i class="fas fa-globe" aria-hidden="true"></i>
+                <input type="text" [(ngModel)]="draft.serverUrl" placeholder="http://172.16.11.2:6426" spellcheck="false">
+              </div>
+              @if (errors()['serverUrl']; as e) { <small class="err">{{ e }}</small> }
+            </label>
+
+            <label class="field">
+              <span class="field-label">Update URL</span>
+              <div class="input-icon">
+                <i class="fas fa-cloud-arrow-down" aria-hidden="true"></i>
+                <input type="text" [(ngModel)]="draft.updateUrl" placeholder="http://172.16.11.4/register" spellcheck="false">
+              </div>
+              @if (errors()['updateUrl']; as e) { <small class="err">{{ e }}</small> }
+            </label>
+
+            <label class="field span-2">
+              <span class="field-label">ชื่อเครื่อง (Computer name)</span>
+              <div class="input-icon">
+                <i class="fas fa-desktop" aria-hidden="true"></i>
+                <input type="text" [(ngModel)]="draft.computerName" maxlength="63" spellcheck="false"
+                  [placeholder]="hostname || 'ชื่อเครื่องที่ลงทะเบียนใน API'">
+              </div>
+              <small class="hint">
+                ต้องตรงกับชื่อเครื่องที่ลงทะเบียนใน API (เว้นว่างเพื่อใช้ชื่อเครื่องของ Windows@if (hostname) { : <strong>{{ hostname }}</strong>})
+              </small>
+              @if (errors()['computerName']; as e) { <small class="err">{{ e }}</small> }
+            </label>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <i class="fas fa-bolt" aria-hidden="true"></i>
+              <h3>การทำงานอัตโนมัติ (Auto Queue)</h3>
+            </div>
+            <span class="card-desc">ตั้งค่าความถี่ในการดึงคิวและการเปิดรับงานอัตโนมัติเมื่อเริ่มโปรแกรม</span>
+          </div>
+
+          <div class="auto-stack">
+            <label class="field">
+              <span class="field-label">ดึงข้อมูลคิวทุก</span>
+              <div class="input-suffix">
+                <input type="number" [min]="limits.pollSeconds.min" [max]="limits.pollSeconds.max" [(ngModel)]="draft.pollSeconds">
+                <span class="suffix">วินาที</span>
+              </div>
+              <small class="hint">กำหนดได้ตั้งแต่ {{ limits.pollSeconds.min }} – {{ limits.pollSeconds.max }} วินาที</small>
+              @if (errors()['pollSeconds']; as e) { <small class="err">{{ e }}</small> }
+            </label>
+
+            <label class="toggle-card" [class.on]="draft.autoReceive">
+              <div class="toggle-copy">
+                <strong>รับ Auto เมื่อเปิดโปรแกรม</strong>
+                <span>พิมพ์ใบนำทางอัตโนมัติทันทีที่เข้าสู่หน้า Register</span>
+              </div>
+              <span class="switch">
+                <input type="checkbox" [(ngModel)]="draft.autoReceive">
+                <span class="slider" aria-hidden="true"></span>
+              </span>
+            </label>
+
+            <div class="summary-strip">
+              <div class="sum-item">
+                <span>ชื่อเครื่องที่ใช้งานจริง</span>
+                <strong>{{ draft.computerName.trim() || hostname || '-' }}</strong>
+              </div>
+              <div class="sum-item">
+                <span>โหมดรับงาน</span>
+                <strong>{{ draft.autoReceive ? 'Auto (ทุก ' + draft.pollSeconds + ' วินาที)' : 'Manual' }}</strong>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
-    </section>
-  }
+    }
+
+    <!-- TAB 2 & 3: GUIDE & STICKER TEMPLATES -->
+    @for (kind of kinds; track kind) {
+      @if (tab === kind) {
+        <div class="template-layout">
+          <!-- Printer & Paper Config Card -->
+          <section class="card">
+            <div class="card-head">
+              <div class="card-title">
+                <i class="fas fa-print" aria-hidden="true"></i>
+                <h3>เครื่องพิมพ์และขนาดกระดาษ — {{ titles[kind] }}</h3>
+              </div>
+              <span class="size-badge">
+                {{ draft[kind].widthMm || '-' }} × {{ draft[kind].heightMm === 'auto' ? 'Auto' : (draft[kind].heightMm || '-') }} มม.
+              </span>
+            </div>
+
+            <div class="printer-grid">
+              <label class="field printer-col">
+                <span class="field-label">เครื่องพิมพ์</span>
+                <select [(ngModel)]="draft[kind].printer">
+                  <option value="">(เครื่องพิมพ์เริ่มต้นของ Windows)</option>
+                  @for (p of printerOptions(kind); track p) { <option [value]="p">{{ p }}</option> }
+                </select>
+              </label>
+
+              <label class="field">
+                <span class="field-label">กว้าง (มม.)</span>
+                <input type="number" [min]="limits.widthMm.min" [max]="limits.widthMm.max"
+                  [(ngModel)]="draft[kind].widthMm" (ngModelChange)="onSizeChange(kind)">
+                @if (errors()[kind + '.widthMm']; as e) { <small class="err">{{ e }}</small> }
+              </label>
+
+              <label class="field">
+                <span class="field-label-row">
+                  <span class="field-label">สูง (มม.)</span>
+                  @if (kind === 'guide') {
+                    <label class="auto-pill">
+                      <input type="checkbox" [ngModel]="draft.guide.heightMm === 'auto'" (ngModelChange)="setAutoHeight($event)">
+                      <span>Auto</span>
+                    </label>
+                  }
+                </span>
+                @if (draft[kind].heightMm !== 'auto') {
+                  <input type="number" [min]="limits.heightMm.min" [max]="limits.heightMm.max"
+                    [ngModel]="draft[kind].heightMm" (ngModelChange)="draft[kind].heightMm = $event; onSizeChange(kind)">
+                } @else {
+                  <div class="auto-placeholder">ปรับความสูงอัตโนมัติตามเนื้อหา</div>
+                }
+                @if (errors()[kind + '.heightMm']; as e) { <small class="err">{{ e }}</small> }
+              </label>
+
+              <label class="field">
+                <span class="field-label">จำนวนสำเนา</span>
+                <input type="number" [min]="limits.copies.min" [max]="limits.copies.max" [(ngModel)]="draft[kind].copies">
+                @if (errors()[kind + '.copies']; as e) { <small class="err">{{ e }}</small> }
+              </label>
+            </div>
+          </section>
+
+          <!-- Template Code + Live Preview Studio -->
+          <section class="card studio-card">
+            <div class="editor-row">
+              <!-- Left: Code Editor & Placeholders -->
+              <div class="editor-col">
+                <div class="studio-bar">
+                  <div class="studio-title">
+                    <i class="fas fa-code" aria-hidden="true"></i>
+                    <span>โค้ดแม่แบบ (HTML / Handlebars)</span>
+                  </div>
+                  <div class="row-actions">
+                    <button type="button" class="btn ghost sm" (click)="restoreDefault(kind)">
+                      <i class="fas fa-rotate-left" aria-hidden="true"></i>
+                      <span>คืนค่าเริ่มต้น</span>
+                    </button>
+                    <button type="button" class="btn secondary sm" [disabled]="!!compileErrors[kind]" (click)="testPrint(kind)">
+                      <i class="fas fa-print" aria-hidden="true"></i>
+                      <span>ทดสอบพิมพ์</span>
+                    </button>
+                  </div>
+                </div>
+
+                <textarea #area class="code" spellcheck="false" [ngModel]="sources[kind]"
+                  (ngModelChange)="onSourceChange(kind, $event)"></textarea>
+
+                @if (compileErrors[kind]) {
+                  <div class="alert-box error compact">
+                    <i class="fas fa-bug" aria-hidden="true"></i>
+                    <div><strong>แม่แบบผิดพลาด (บันทึกไม่ได้):</strong> {{ compileErrors[kind] }}</div>
+                  </div>
+                }
+
+                <details class="placeholders">
+                  <summary>
+                    <i class="fas fa-brackets-curly" aria-hidden="true"></i>
+                    <span>ช่องข้อมูลที่ใช้ได้ (คลิกเพื่อแทรกในโค้ด)</span>
+                  </summary>
+                  <ul>
+                    @for (p of placeholders[kind]; track p.name) {
+                      <li>
+                        <button type="button" (click)="insertPlaceholder(kind, p.name, area)">
+                          <code>{{ p.name }}</code>
+                        </button>
+                        <span class="ph-desc">{{ p.desc }}</span>
+                      </li>
+                    }
+                  </ul>
+                </details>
+              </div>
+
+              <!-- Right: Live Preview Stage -->
+              <div class="preview-col">
+                <div class="studio-bar">
+                  <div class="studio-title">
+                    <i class="fas fa-eye" aria-hidden="true"></i>
+                    <span>ตัวอย่าง ({{ draft[kind].widthMm || '-' }} × {{ draft[kind].heightMm === 'auto' ? 'Auto' : (draft[kind].heightMm || '-') }} มม.)</span>
+                  </div>
+                  @if (kind === 'sticker' && previewPages.sticker > 1) {
+                    <div class="pager">
+                      <button type="button" class="btn ghost xs" [disabled]="previewPage.sticker === 0"
+                        (click)="stepPreview('sticker', -1)" aria-label="ใบก่อนหน้า">
+                        <i class="fas fa-chevron-left" aria-hidden="true"></i>
+                      </button>
+                      <span>{{ previewPage.sticker + 1 }} / {{ previewPages.sticker }}</span>
+                      <button type="button" class="btn ghost xs" [disabled]="previewPage.sticker === previewPages.sticker - 1"
+                        (click)="stepPreview('sticker', 1)" aria-label="ใบถัดไป">
+                        <i class="fas fa-chevron-right" aria-hidden="true"></i>
+                      </button>
+                    </div>
+                  }
+                </div>
+
+                @if (previewErrors[kind]) {
+                  <div class="alert-box error compact">
+                    <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+                    <div>{{ previewErrors[kind] }}</div>
+                  </div>
+                }
+
+                <div class="preview-stage">
+                  @if (kind === 'sticker' && draft.sticker.heightMm !== 'auto') {
+                    <!-- Exactly the sticker's size, no scrollbars: the frame shows one whole label,
+                         the (taller) document inside is moved up to the label chosen with the arrows. -->
+                    <div class="sticker-frame" [style.width.mm]="draft.sticker.widthMm" [style.height.mm]="draft.sticker.heightMm">
+                      <iframe class="preview" sandbox scrolling="no" [title]="'ตัวอย่าง' + titles[kind]"
+                        [style.width.mm]="draft.sticker.widthMm"
+                        [style.height.mm]="+draft.sticker.heightMm * previewPages.sticker"
+                        [style.margin-top.mm]="-previewPage.sticker * +draft.sticker.heightMm"
+                        [srcdoc]="previews[kind] ?? ''"></iframe>
+                    </div>
+                  } @else {
+                    <iframe class="preview paper" sandbox [title]="'ตัวอย่าง' + titles[kind]"
+                      [style.width.mm]="draft[kind].widthMm"
+                      [style.height]="draft[kind].heightMm === 'auto' ? '640px' : draft[kind].heightMm + 'mm'"
+                      [srcdoc]="previews[kind] ?? ''"></iframe>
+                  }
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      }
+    }
+  </div>
 </div>

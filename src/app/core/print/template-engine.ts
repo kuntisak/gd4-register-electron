@@ -83,7 +83,10 @@ export const PRINT_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-i
 export function wrapDocument(html: string, widthMm: number, heightMm: number | 'auto'): string {
   const size = heightMm === 'auto' ? '' : `size: ${widthMm}mm ${heightMm}mm; `;
   const first = `<meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${PRINT_CSP}">`;
-  const style = `<style>@page { ${size}margin: 0; }</style>`;
+  const fit = heightMm === 'auto'
+    ? `<style>html, body { width: 100%; max-width: ${widthMm}mm; box-sizing: border-box; } .sheet { width: 100%; box-sizing: border-box; }</style>`
+    : `<style>html, body { width: ${widthMm}mm; min-height: ${heightMm}mm; box-sizing: border-box; } .sheet, .label-page { width: ${widthMm}mm; height: ${heightMm}mm; max-height: ${heightMm}mm; box-sizing: border-box; }</style>`;
+  const style = `${fit}<style>@page { ${size}margin: 0; }</style>`;
   if (/<head\b[^>]*>/i.test(html) && /<\/head>/i.test(html)) {
     return html.replace(/<head\b[^>]*>/i, m => m + first).replace(/<\/head>/i, `${style}</head>`);
   }

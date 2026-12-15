@@ -43,7 +43,7 @@ describe('SettingsComponent', () => {
       computerName: () => sig().computerName.trim() || 'OS-HOST',
     };
     print = {
-      renderTemplatePreview: vi.fn(async () => ({ ok: true, html: '<html></html>' })),
+      renderTemplatePreview: vi.fn(async (kind: string) => ({ ok: true, html: '<html></html>', pages: kind === 'sticker' ? 2 : 1 })),
       printTemplateSample: vi.fn(async () => ({ success: true })),
     };
     toast = { success: vi.fn(), error: vi.fn() };
@@ -115,6 +115,71 @@ describe('SettingsComponent', () => {
     expect(print.renderTemplatePreview).toHaveBeenCalledTimes(1);
     expect(print.renderTemplatePreview.mock.calls[0][0]).toBe('guide');
     expect(print.renderTemplatePreview.mock.calls[0][1]).toBe('<p>123</p>');
+  });
+
+  it('sticker preview pages through the sample labels and stays inside 0..pages-1', async () => {
+    make();
+    await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+    expect(c.previewPages.sticker).toBe(2);
+    expect(c.previewPages.guide).toBe(1);
+    expect(c.previewPage.sticker).toBe(0);
+    c.stepPreview('sticker', -1);
+    expect(c.previewPage.sticker).toBe(0);
+    c.stepPreview('sticker', 1);
+    expect(c.previewPage.sticker).toBe(1);
+    c.stepPreview('sticker', 1);
+    expect(c.previewPage.sticker).toBe(1);
+  });
+
+  it('tabs: starts on the server tab and flags the tab that blocks Save', () => {
+    make();
+    expect(c.tab).toBe('server');
+    expect(c.tabHasError('sticker')).toBe(false);
+    c.draft.sticker.widthMm = 0;
+    expect(c.tabHasError('sticker')).toBe(true);
+    expect(c.tabHasError('guide')).toBe(false);
+    expect(c.tabHasError('server')).toBe(false);
+    c.draft.serverUrl = 'x';
+    expect(c.tabHasError('server')).toBe(true);
+    c.onSourceChange('guide', '{{#each x}}');
+    expect(c.tabHasError('guide')).toBe(true);
+  });
+
+  it('importing templates keeps this station\'s printer and copies', () => {
+    make();
+    c.draft.sticker.printer = 'Local Zebra';
+    c.draft.sticker.copies = 2;
+    const json = JSON.parse(c.exportJson());
+    json.sticker.printer = 'Other PC Printer';
+    json.sticker.copies = 7;
+    json.sticker.widthMm = 70;
+    c.importText(JSON.stringify(json));
+    expect(c.draft.sticker.printer).toBe('Local Zebra');
+    expect(c.draft.sticker.copies).toBe(2);
+    expect(c.draft.sticker.widthMm).toBe(70);
+  });
+
+  it('a cleared height box does not render a preview; an older slow render never replaces a newer one', async () => {
+    make();
+    await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+    print.renderTemplatePreview.mockClear();
+    c.draft.sticker.heightMm = null as any;
+    c.onSizeChange('sticker');
+    await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
+    expect(print.renderTemplatePreview).not.toHaveBeenCalled();
+
+    c.draft.sticker.heightMm = 100;
+    let releaseOld!: (v: any) => void;
+    print.renderTemplatePreview = vi.fn()
+      .mockImplementationOnce(() => new Promise(r => { releaseOld = r; }))
+      .mockImplementationOnce(async () => ({ ok: true, html: '<p>new</p>', pages: 1 }));
+    c.onSizeChange('sticker');
+    await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS); // slow render starts
+    c.onSizeChange('sticker');
+    await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS); // newer render finishes first
+    releaseOld({ ok: true, html: '<p>old</p>', pages: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(String(c.previews.sticker)).toContain('new');
   });
 
   it('(f) export produces { sticker, guide }; importing it applies clamped values; invalid import changes nothing', () => {
@@ -195,12 +260,18 @@ describe('SettingsComponent', () => {
     f.detectChanges();
     await vi.advanceTimersByTimeAsync(PREVIEW_DEBOUNCE_MS);
     f.detectChanges();
-    const frames: HTMLIFrameElement[] = Array.from(f.nativeElement.querySelectorAll('iframe'));
-    expect(frames.length).toBe(2);
-    for (const fr of frames) {
-      expect(fr.hasAttribute('sandbox')).toBe(true);
-      expect(fr.getAttribute('sandbox')).toBe('');
-      expect(fr.getAttribute('srcdoc')).toBe('<html></html>');
+    // Each template lives on its own tab: only the open tab's preview is in the DOM.
+    expect(f.nativeElement.querySelectorAll('iframe').length).toBe(0);
+    for (const tab of ['guide', 'sticker'] as const) {
+      f.componentInstance.tab = tab;
+      f.detectChanges();
+      const frames: HTMLIFrameElement[] = Array.from(f.nativeElement.querySelectorAll('iframe'));
+      expect(frames.length).toBe(1);
+      for (const fr of frames) {
+        expect(fr.hasAttribute('sandbox')).toBe(true);
+        expect(fr.getAttribute('sandbox')).toBe('');
+        expect(fr.getAttribute('srcdoc')).toBe('<html></html>');
+      }
     }
   });
 

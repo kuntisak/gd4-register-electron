@@ -7,14 +7,21 @@ import { Low } from 'lowdb';
  * Custom Adapter for lowdb that uses Electron's fs module.
  * This avoids path/dirname issues in the renderer process.
  */
-class ElectronJSONFileAdapter {
+export class ElectronJSONFileAdapter {
   constructor(private filename: string, private fs: any, private strict = false) { }
 
   async read(): Promise<any> {
     try {
       if (this.fs.existsSync(this.filename)) {
-        const data = this.fs.readFileSync(this.filename, 'utf-8');
-        return JSON.parse(data);
+        // A file saved by Notepad starts with a BOM, which JSON.parse refuses.
+        const data = String(this.fs.readFileSync(this.filename, 'utf-8')).replace(/^\uFEFF/, '');
+        try {
+          return JSON.parse(data);
+        } catch (parseError) {
+          // Keep the unreadable file for recovery instead of letting the next save overwrite it silently.
+          try { this.fs.copyFileSync?.(this.filename, `${this.filename}.bad`); } catch { /* best effort */ }
+          throw parseError;
+        }
       }
     } catch (e) {
       console.error(`Adapter: Error reading ${this.filename}`, e);
@@ -25,7 +32,11 @@ class ElectronJSONFileAdapter {
   async write(data: any): Promise<void> {
     try {
       const jsonData = JSON.stringify(data, null, 2);
-      this.fs.writeFileSync(this.filename, jsonData);
+      // Write a temp file, then rename over the target: a power cut mid-save can no longer leave half a file.
+      const tmp = `${this.filename}.tmp`;
+      this.fs.writeFileSync(tmp, jsonData);
+      if (typeof this.fs.renameSync === 'function') this.fs.renameSync(tmp, this.filename);
+      else this.fs.writeFileSync(this.filename, jsonData);
     } catch (e) {
       console.error(`Adapter: Error writing ${this.filename}`, e);
       if (this.strict) throw e;

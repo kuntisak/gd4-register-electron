@@ -33,6 +33,12 @@ export class SettingsComponent implements OnInit, OnDestroy {
   private domSanitizer = inject(DomSanitizer);
 
   readonly kinds = KINDS;
+  readonly tabs: { id: 'server' | TemplateKind; label: string }[] = [
+    { id: 'server', label: 'เซิร์ฟเวอร์' },
+    { id: 'guide', label: 'ใบนำทาง' },
+    { id: 'sticker', label: 'สติกเกอร์' },
+  ];
+  tab: 'server' | TemplateKind = 'server';
   readonly limits = LIMITS;
   readonly placeholders = PLACEHOLDERS;
   readonly titles: Record<TemplateKind, string> = { guide: 'ใบนำทาง', sticker: 'สติกเกอร์' };
@@ -47,6 +53,9 @@ export class SettingsComponent implements OnInit, OnDestroy {
   compileErrors: Record<TemplateKind, string> = { guide: '', sticker: '' };
   previews: Record<TemplateKind, SafeHtml | null> = { guide: null, sticker: null };
   previewErrors: Record<TemplateKind, string> = { guide: '', sticker: '' };
+  /** Sticker preview: how many sample labels there are and which one is shown (0-based). */
+  previewPages: Record<TemplateKind, number> = { guide: 1, sticker: 1 };
+  previewPage: Record<TemplateKind, number> = { guide: 0, sticker: 0 };
   printers: string[] = [];
   importError = '';
   saving = false;
@@ -54,6 +63,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   readonly hostname = (() => { try { return this.electron.hostname?.() || ''; } catch { return ''; } })();
 
   private timers: Partial<Record<TemplateKind, ReturnType<typeof setTimeout>>> = {};
+  private previewSeq: Partial<Record<TemplateKind, number>> = {};
 
   constructor() {
     for (const k of KINDS) {
@@ -90,6 +100,12 @@ export class SettingsComponent implements OnInit, OnDestroy {
     return validateSettings(this.draft);
   }
 
+  /** A tab is flagged when something on it blocks Save (so the problem is not hidden on another tab). */
+  tabHasError(id: 'server' | TemplateKind): boolean {
+    if (id !== 'server' && this.compileErrors[id]) return true;
+    return Object.keys(this.errors()).some(k => id === 'server' ? !k.includes('.') : k.startsWith(id + '.'));
+  }
+
   /** Every reason Save is disabled (shown under the Save button). */
   errorList(): string[] {
     return errorList(this.draft, this.compileErrors);
@@ -105,6 +121,11 @@ export class SettingsComponent implements OnInit, OnDestroy {
     this.sources[kind] = text;
     this.compileErrors[kind] = templateError(text);
     this.schedulePreview(kind);
+  }
+
+  /** Sticker preview: show the previous / next sample label. */
+  stepPreview(kind: TemplateKind, delta: number): void {
+    this.previewPage[kind] = Math.min(this.previewPages[kind] - 1, Math.max(0, this.previewPage[kind] + delta));
   }
 
   /** Paper size changes re-render the preview too. */
@@ -143,11 +164,17 @@ export class SettingsComponent implements OnInit, OnDestroy {
     if (this.compileErrors[kind]) return; // the error is already shown under the editor
     const cfg = { ...this.draft[kind] };
     if (!Number.isFinite(cfg.widthMm) || cfg.widthMm <= 0) return;
+    // A cleared height box gives null: not a paper size (the preview would get "size: 90mm nullmm").
+    if (cfg.heightMm !== 'auto' && (!Number.isFinite(cfg.heightMm) || cfg.heightMm <= 0)) return;
+    const seq = (this.previewSeq[kind] = (this.previewSeq[kind] ?? 0) + 1);
     const r = await this.print.renderTemplatePreview(kind, this.sources[kind], cfg);
+    if (seq !== this.previewSeq[kind]) return; // an older, slower render must not replace a newer one
     if (r.ok) {
       // The HTML went through sanitizeHtml + wrapDocument (CSP: no script, no network) and is
       // shown only inside <iframe sandbox> (no allow-scripts, no allow-same-origin).
       this.previews[kind] = this.domSanitizer.bypassSecurityTrustHtml(r.html);
+      this.previewPages[kind] = r.pages;
+      this.previewPage[kind] = Math.min(this.previewPage[kind], r.pages - 1);
       this.previewErrors[kind] = '';
     } else {
       this.previewErrors[kind] = r.error;
@@ -208,8 +235,10 @@ export class SettingsComponent implements OnInit, OnDestroy {
       return;
     }
     this.importError = '';
-    this.draft.sticker = r.sticker;
-    this.draft.guide = r.guide;
+    // Templates and paper size come from the file; the printer and copies belong to THIS station
+    // (the exporting station's printer name may not exist here).
+    this.draft.sticker = { ...r.sticker, printer: this.draft.sticker.printer, copies: this.draft.sticker.copies };
+    this.draft.guide = { ...r.guide, printer: this.draft.guide.printer, copies: this.draft.guide.copies };
     for (const k of KINDS) this.onSourceChange(k, editorText(k, r[k].template));
     this.toast.success('นำเข้าแม่แบบแล้ว กด บันทึก เพื่อใช้งาน');
   }

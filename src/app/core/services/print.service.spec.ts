@@ -55,6 +55,13 @@ describe('PrintService sanitises every rendered document', () => {
     if (r.ok) assertSafe(r.html);
   });
 
+  it('renderTemplatePreview reports one page for the guide and one per sample label for the sticker', async () => {
+    const g = await svc.renderTemplatePreview('guide', EVIL, stored.guide);
+    expect(g.ok && g.pages).toBe(1);
+    const s = await svc.renderTemplatePreview('sticker', '{{#each labels}}<p>{{hn}}</p>{{/each}}', stored.sticker);
+    expect(s.ok && s.pages).toBeGreaterThanOrEqual(2); // the sample drug is split over two label lines
+  });
+
   it('printTemplateSample sends sanitised, CSP-wrapped HTML to print-silent', async () => {
     await svc.printTemplateSample('sticker', EVIL, stored.sticker);
     assertSafe(sentHtml());

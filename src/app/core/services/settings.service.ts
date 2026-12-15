@@ -40,6 +40,6 @@ export class SettingsService {
 
   /** serverUrl without trailing slashes; read at call time. */
   serverBase(): string {
-    return this._settings().serverUrl.replace(/\/+$/, '');
+    return this._settings().serverUrl.trim().replace(/\/+$/, '');
   }
 }

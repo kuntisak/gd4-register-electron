@@ -65,3 +65,20 @@ describe('sanitizeHtml bypasses', () => {
     expect(out).toContain('<p>ok</p>');
   });
 });
+
+describe('sanitizeHtml nested-tag bypass', () => {
+  it('does not let a removed inner tag reassemble a <script>', () => {
+    for (const evil of [
+      '<scr<meta>ipt>alert(1)</scr<meta>ipt>',
+      '<html><scr<link>ipt>fetch(1)</scr<link>ipt><head>',
+      '<scr<scr<meta>ipt>ipt>x</script>',
+    ]) {
+      expect(sanitizeHtml(evil)).not.toMatch(/<script/i);
+    }
+  });
+
+  it('leaves clean markup unchanged', () => {
+    const ok = '<div class="a" style="color:red">สวัสดี <b>x</b></div>';
+    expect(sanitizeHtml(ok)).toBe(ok);
+  });
+});

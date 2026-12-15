@@ -8,7 +8,7 @@ describe('mergeWithDefaults', () => {
   });
 
   it('has the documented defaults', () => {
-    expect(DEFAULT_SETTINGS.serverUrl).toBe('http://192.168.34.246:6426');
+    expect(DEFAULT_SETTINGS.serverUrl).toBe('http://172.16.11.2:6426');
     expect(DEFAULT_SETTINGS.updateUrl).toBe('http://172.16.11.4/register');
     expect(DEFAULT_SETTINGS.pollSeconds).toBe(10);
     expect(DEFAULT_SETTINGS.autoReceive).toBe(true);
@@ -79,5 +79,21 @@ describe('resolveComputerName', () => {
     expect(resolveComputerName('', () => { throw new Error('no os'); })).toBe('UNKNOWN');
     expect(resolveComputerName('', () => '')).toBe('UNKNOWN');
     expect(resolveComputerName('', () => undefined)).toBe('UNKNOWN');
+  });
+});
+
+describe('mergeWithDefaults hardening', () => {
+  it('trims the URLs and caps pollSeconds and paper sizes of a hand-edited file', () => {
+    const s = mergeWithDefaults({
+      serverUrl: '  http://172.16.11.2:6426 ',
+      updateUrl: ' http://u/register\n',
+      pollSeconds: 9999999,
+      sticker: { widthMm: 5000, heightMm: 99999 },
+    });
+    expect(s.serverUrl).toBe('http://172.16.11.2:6426');
+    expect(s.updateUrl).toBe('http://u/register');
+    expect(s.pollSeconds).toBe(600);
+    expect(s.sticker.widthMm).toBe(120);
+    expect(s.sticker.heightMm).toBe(500);
   });
 });

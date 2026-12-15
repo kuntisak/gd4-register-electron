@@ -48,9 +48,18 @@ function cleanTag(tag: string): string {
  * layer for anything a regex misses.
  */
 export function sanitizeHtml(html: string): string {
-  return (html ?? '')
+  const once = (h: string) => h
     .replace(/<script\b[\s\S]*?<\/script\s*>/gi, '')
     .replace(DROP_WITH_CONTENT, '')
     .replace(DROP_TAGS, '')
     .replace(TAG, cleanTag);
+  // Removing an inner tag can glue the pieces around it into a new dangerous one
+  // (`<scr<meta>ipt>`): repeat until the text stops changing.
+  let cur = html ?? '';
+  for (let i = 0; i < 20; i++) {
+    const next = once(cur);
+    if (next === cur) return cur;
+    cur = next;
+  }
+  return '';
 }
