@@ -8,7 +8,7 @@ import { Low } from 'lowdb';
  * This avoids path/dirname issues in the renderer process.
  */
 class ElectronJSONFileAdapter {
-  constructor(private filename: string, private fs: any) { }
+  constructor(private filename: string, private fs: any, private strict = false) { }
 
   async read(): Promise<any> {
     try {
@@ -28,6 +28,7 @@ class ElectronJSONFileAdapter {
       this.fs.writeFileSync(this.filename, jsonData);
     } catch (e) {
       console.error(`Adapter: Error writing ${this.filename}`, e);
+      if (this.strict) throw e;
     }
   }
 }
@@ -88,32 +89,38 @@ export class JsondbService {
   }
 
   /**
-   * Writes data to a JSON file in the db path using lowdb with a custom Electron adapter.
+   * Writes data like writedataOrThrow but swallows (and logs) failures.
    */
   async writedata(filename: string, data: any): Promise<void> {
-    if (!this.electronService.isElectron) return;
-    const fs = this.electronService.fs;
-
     try {
-      await this.init();
-      const dbDir = this.dir;
-      const dbPath = `${dbDir}/${filename}`;
-
-      // Ensure directory exists
-      if (!fs.existsSync(dbDir)) {
-        fs.mkdirSync(dbDir, { recursive: true });
-      }
-
-      const adapter = new ElectronJSONFileAdapter(dbPath, fs);
-      const db = new Low(adapter, data);
-
-      db.data = data;
-      await db.write();
-
-      console.log(`JsondbService: Data successfully written to ${dbPath}`);
+      if (!this.electronService.isElectron) return;
+      await this.writedataOrThrow(filename, data);
     } catch (error) {
       console.error(`JsondbService: Failed to write ${filename}:`, error);
     }
+  }
+
+  /**
+   * Same as writedata but rejects when the file could not be written
+   * (including when not running in Electron, where nothing can be persisted).
+   */
+  async writedataOrThrow(filename: string, data: any): Promise<void> {
+    if (!this.electronService.isElectron) {
+      throw new Error('Cannot persist data outside Electron');
+    }
+    const fs = this.electronService.fs;
+    await this.init();
+    const dbDir = this.dir;
+    const dbPath = `${dbDir}/${filename}`;
+
+    if (!fs.existsSync(dbDir)) {
+      fs.mkdirSync(dbDir, { recursive: true });
+    }
+
+    const adapter = new ElectronJSONFileAdapter(dbPath, fs, true);
+    const db = new Low(adapter, data);
+    db.data = data;
+    await db.write();
   }
 
   async readsettings() {

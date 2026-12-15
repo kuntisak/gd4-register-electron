@@ -20,10 +20,14 @@ export class SettingsService {
     }
   }
 
+  /**
+   * Persists the settings. Rejects if the file could not be written; in that
+   * case the in-memory settings are left untouched.
+   */
   async save(next: RegisterSettings): Promise<void> {
     const clean = mergeWithDefaults(next);
     await this.db.init();
-    await this.db.writedata(SETTINGS_FILE, clean);
+    await this.db.writedataOrThrow(SETTINGS_FILE, clean);
     this._settings.set(clean);
   }
 
