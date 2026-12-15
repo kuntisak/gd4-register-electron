@@ -1,8 +1,145 @@
-import { Component } from '@angular/core';
+import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { OrderService } from '../../core/services/order.service';
+import { PrintService } from '../../core/services/print.service';
+import { RegisterQueueService } from '../../core/services/register-queue.service';
+import { ToastService } from '../../core/services/toast.service';
+import { AuthService } from '../../core/services/auth.service';
+import { ElectronService } from '../../core/services/electron/electron.service';
+import { SettingsService } from '../../core/services/settings.service';
+import { RegisterController } from '../../core/register/register-flow';
+import { createScanBuffer } from '../../core/register/scan-buffer';
 
 @Component({
   selector: 'app-register',
   standalone: true,
-  templateUrl: './register.component.html'
+  imports: [FormsModule],
+  templateUrl: './register.component.html',
+  styleUrl: './register.component.scss'
 })
-export class RegisterComponent {}
+export class RegisterComponent implements OnInit, OnDestroy {
+  private order = inject(OrderService);
+  private print = inject(PrintService);
+  readonly queue = inject(RegisterQueueService);
+  private toast = inject(ToastService);
+  private auth = inject(AuthService);
+  private electron = inject(ElectronService);
+  private settings = inject(SettingsService);
+
+  @ViewChild('guideInput') guideInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('basketInput') basketInput?: ElementRef<HTMLInputElement>;
+
+  readonly c = new RegisterController({
+    order: this.order,
+    print: { printMedicationLabels: labels => this.print.printMedicationLabels(labels) },
+    queue: this.queue,
+    toast: this.toast,
+    user: () => {
+      const u = this.auth.getUser();
+      return u?.userID ? { userID: String(u.userID), userName: String(u.userName ?? '') } : null;
+    },
+    computerName: () => this.electron.computerName,
+  });
+
+  guideCode = '';
+  basketCode = '';
+  elapsed = '00:00';
+  version = '';
+  readonly computerName = this.electron.computerName;
+  readonly ip = this.localIp();
+  private loadedAt = 0;
+  private tick?: ReturnType<typeof setInterval>;
+  private scanner = createScanBuffer(code => void this.afterScan(this.c.onScan(code)));
+
+  get serverUrl(): string {
+    return this.settings.serverBase();
+  }
+
+  ngOnInit(): void {
+    this.queue.start();
+    this.tick = setInterval(() => this.updateElapsed(), 1000);
+    if (this.electron.isElectron) {
+      this.electron.ipcRenderer.invoke('app:get-version').then(v => (this.version = v)).catch(() => {});
+    }
+    this.focusGuide();
+  }
+
+  ngOnDestroy(): void {
+    if (this.tick) clearInterval(this.tick);
+  }
+
+  /** Scanner input anywhere on the page (not inside a text field). */
+  @HostListener('window:keydown', ['$event'])
+  onKey(e: KeyboardEvent): void {
+    const t = e.target as HTMLElement | null;
+    const targetIsInput = !!t && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t.isContentEditable);
+    if (this.scanner.handleKey({ key: e.key, targetIsInput }, Date.now())) e.preventDefault();
+  }
+
+  submitGuide(): void {
+    void this.afterScan(this.c.scanGuide(this.guideCode));
+  }
+
+  submitBasket(): void {
+    void this.afterScan(this.c.scanBasket(this.basketCode));
+  }
+
+  retrySave(): void {
+    void this.afterScan(this.c.retrySave());
+  }
+
+  async close(): Promise<void> {
+    if (await this.c.close()) {
+      this.guideCode = '';
+      this.basketCode = '';
+      this.focusGuide();
+    }
+  }
+
+  toggleAuto(): void {
+    this.queue.setAuto(!this.queue.autoOn());
+  }
+
+  isChecked(row: any): boolean {
+    return this.c.checked.has(String(row._id));
+  }
+
+  private async afterScan(p: Promise<void>): Promise<void> {
+    const before = this.c.flow.rx;
+    await p;
+    const f = this.c.flow;
+    if (f.rx && f.rx !== before) {
+      this.loadedAt = Date.now();
+      this.guideCode = f.rx._id;
+      this.basketCode = '';
+    }
+    if (f.basket) this.basketCode = String(f.basket.no);
+    if (f.step === 'scan-basket') setTimeout(() => this.basketInput?.nativeElement.focus());
+    else if (f.step === 'scan-guide') this.focusGuide();
+    this.updateElapsed();
+  }
+
+  private focusGuide(): void {
+    setTimeout(() => this.guideInput?.nativeElement.focus());
+  }
+
+  private updateElapsed(): void {
+    if (!this.c.flow.rx || !this.loadedAt) {
+      this.elapsed = '00:00';
+      return;
+    }
+    const s = Math.floor((Date.now() - this.loadedAt) / 1000);
+    this.elapsed = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  private localIp(): string {
+    try {
+      const nets = this.electron.os?.networkInterfaces() ?? {};
+      for (const list of Object.values(nets)) {
+        const v4 = (list ?? []).find(n => n.family === 'IPv4' && !n.internal);
+        if (v4) return v4.address;
+      }
+    } catch { /* not in Electron */ }
+    return '-';
+  }
+}

@@ -1,1 +1,83 @@
-<h2>Register Prescription</h2>
+<div class="register">
+  <section class="top">
+    <div class="scan-fields">
+      <label>
+        สแกนใบนำทาง
+        <input #guideInput type="text" [(ngModel)]="guideCode" (keyup.enter)="submitGuide()"
+               [disabled]="c.busy || c.closing" placeholder="บาร์โค้ดใบนำทาง" />
+      </label>
+      <label>
+        สแกนตะกร้า
+        <input #basketInput type="text" [(ngModel)]="basketCode" (keyup.enter)="submitBasket()"
+               [disabled]="c.busy || c.closing || c.flow.step !== 'scan-basket'" placeholder="RFID / เลขตะกร้า" />
+      </label>
+      @if (c.canRetrySave()) {
+        <button type="button" class="btn warn" (click)="retrySave()">บันทึกซ้ำ</button>
+      }
+    </div>
+
+    <div class="rx-info">
+      @if (c.flow.rx; as rx) {
+        <div><span>เลขที่ใบสั่งยา</span><b>{{ rx.prescriptionno }}</b></div>
+        <div><span>HN</span><b>{{ rx.hn }}</b></div>
+        <div><span>VN</span><b>{{ rx.vn }}</b></div>
+        <div><span>ชื่อผู้ป่วย</span><b>{{ rx.patientname }}</b></div>
+        <div><span>ตะกร้า</span><b>{{ c.flow.basket?.no ?? '-' }}</b></div>
+        <div><span>เวลา</span><b>{{ elapsed }}</b></div>
+      } @else {
+        <div class="hint">สแกนใบนำทางเพื่อเริ่ม</div>
+      }
+    </div>
+
+    <div class="counters">
+      @if (queue.offline()) { <div class="offline">ออฟไลน์</div> }
+      <div><span>จำนวนรอจัด</span><b>{{ queue.counts().waiting }}</b></div>
+      <div><span>งานทั้งหมด</span><b>{{ queue.counts().total }}</b></div>
+      <div><span>จำนวนสติ๊กเกอร์</span><b>{{ queue.counts().stickers }}</b></div>
+    </div>
+  </section>
+
+  <section class="tables">
+    <div class="table-box">
+      <h3>รายการยา รอ Register</h3>
+      <table>
+        <thead><tr><th>#</th><th>รหัสยา</th><th>ชื่อยา</th><th>จำนวน</th><th>หน่วย</th></tr></thead>
+        <tbody>
+          @for (r of c.leftRows(); track r._id; let i = $index) {
+            <tr><td>{{ i + 1 }}</td><td>{{ r.orderitemcode }}</td><td>{{ r.orderitemname }}</td><td>{{ r.orderqty }}</td><td>{{ r.orderunitdesc ?? r.orderunitcode }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <div class="table-box">
+      <h3>รายการยา Register แล้ว</h3>
+      <table>
+        <thead><tr><th>เลือก</th><th>รหัสยา</th><th>ชื่อยา</th><th>จำนวน</th><th>ตะกร้า</th></tr></thead>
+        <tbody>
+          @for (r of c.rightRows(); track r._id) {
+            <tr>
+              <td><input type="checkbox" [checked]="isChecked(r)" (change)="c.toggle(r._id)" [attr.aria-label]="'เลือก ' + r.orderitemname" /></td>
+              <td>{{ r.orderitemcode }}</td><td>{{ r.orderitemname }}</td><td>{{ r.orderqty }}</td><td>{{ r.basketno }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="buttons">
+    <button type="button" class="btn" (click)="toggleAuto()">{{ queue.autoOn() ? 'หยุดรับ Auto' : 'เริ่มรับ Auto' }}</button>
+    <button type="button" class="btn primary" (click)="close()" [disabled]="!c.flow.canClose() || c.closing || c.busy">
+      {{ c.closing ? 'กำลังปิดงาน...' : 'ปิดงาน' }}
+    </button>
+    <button type="button" class="btn" (click)="c.selectAll()" [disabled]="c.rightRows().length === 0">Select All</button>
+    <button type="button" class="btn" (click)="c.selectNone()" [disabled]="c.rightRows().length === 0">UnSelect All</button>
+  </section>
+
+  <footer class="status">
+    <span>เครื่อง: {{ computerName }}</span>
+    <span>IP: {{ ip }}</span>
+    <span>Server: {{ serverUrl }}</span>
+    <span>Version: {{ version || '-' }}</span>
+  </footer>
+</div>
