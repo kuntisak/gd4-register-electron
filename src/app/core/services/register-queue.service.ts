@@ -1,5 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
 import { OrderService } from './order.service';
 import { PrintService } from './print.service';
 import { SettingsService } from './settings.service';
@@ -59,9 +59,10 @@ export class RegisterQueueService {
     try {
       await this.ensureLog();
       const name = this.electron.computerName;
+      const ms = Math.min(this.settings.settings().pollSeconds * 1000, 8000);
       const [next, counts] = await Promise.all([
-        firstValueFrom(this.order.getNextRegister(name)),
-        firstValueFrom(this.order.getRegisterCounts(name)),
+        firstValueFrom(this.order.getNextRegister(name).pipe(timeout(ms))),
+        firstValueFrom(this.order.getRegisterCounts(name).pipe(timeout(ms))),
       ]);
       this.offline.set(false);
       const row = counts?.data?.[0];

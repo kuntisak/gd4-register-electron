@@ -181,6 +181,18 @@ describe('RegisterQueueService', () => {
     await p1;
   });
 
+  it('a hung request times out -> offline, and the next tick polls again and recovers', async () => {
+    order.getNextRegister = vi.fn(() => new Observable(() => {}));
+    make();
+    svc.start();
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(svc.offline()).toBe(true);
+    order.getNextRegister = vi.fn(() => empty);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(order.getNextRegister).toHaveBeenCalledTimes(1);
+    expect(svc.offline()).toBe(false);
+  });
+
   it('keeps working when the print log cannot be read or written', async () => {
     db.readdata = async () => { throw new Error('nope'); };
     db.writedataOrThrow = async () => { throw new Error('ro'); };
