@@ -1,0 +1,138 @@
+[
+  {
+    "computerName": "GD4-OREG-01",
+    "deviceCode": "LED-A1"
+  },
+  {
+    "computerName": "GD4-OREG-01",
+    "deviceCode": "LED-B1"
+  },
+  {
+    "computerName": "GD4-OREG-02",
+    "deviceCode": "LED-A2"
+  },
+  {
+    "computerName": "GD4-OREG-02",
+    "deviceCode": "LED-B2"
+  },
+  {
+    "computerName": "GD4-OREG-03",
+    "deviceCode": "LED-C1"
+  },
+  {
+    "computerName": "GD4-OREG-03",
+    "deviceCode": "LED-D1"
+  },
+  {
+    "computerName": "GD4-OREG-04",
+    "deviceCode": "LED-C2"
+  },
+  {
+    "computerName": "GD4-OREG-04",
+    "deviceCode": "LED-D2"
+  },
+  {
+    "computerName": "GD4-OREG-03",
+    "deviceCode": "LED-F1"
+  },
+  {
+    "computerName": "GD4-OREG-03",
+    "deviceCode": "LED-E1"
+  },
+  {
+    "computerName": "GD4-OREG-08",
+    "deviceCode": "SE-MED"
+  },
+  {
+    "computerName": "GD4-OREG-09",
+    "deviceCode": "CDMed2"
+  },
+  {
+    "computerName": "GD4-OREG-07",
+    "deviceCode": "YL"
+  },
+  {
+    "computerName": "GD4-OREG-04",
+    "deviceCode": "LED-E2"
+  },
+  {
+    "computerName": "GD4-OREG-04",
+    "deviceCode": "LED-F2"
+  },
+  {
+    "computerName": "GD4-OREG-05",
+    "deviceCode": "LED-J"
+  },
+  {
+    "computerName": "GD4-OREG-05",
+    "deviceCode": "LED-I"
+  },
+  {
+    "computerName": "GD4-OREG-05",
+    "deviceCode": "LED-H"
+  },
+  {
+    "computerName": "GD4-OREG-05",
+    "deviceCode": "LED-G"
+  },
+  {
+    "computerName": "GD4-OREG-06",
+    "deviceCode": "LED-Z2"
+  },
+  {
+    "computerName": "GD4-OREG-06",
+    "deviceCode": "LED-Z1"
+  },
+  {
+    "computerName": "GD4-OREG-07",
+    "deviceCode": "LED-L"
+  },
+  {
+    "computerName": "GD4-OREG-07",
+    "deviceCode": "LED-K"
+  },
+  {
+    "computerName": "GD4-OREG-10",
+    "deviceCode": "BULKY"
+  },
+  {
+    "computerName": "GD4-OREG-10",
+    "deviceCode": "W"
+  },
+  {
+    "computerName": "GD4-OREG-10",
+    "deviceCode": "LED-Z3"
+  },
+  {
+    "computerName": "GD4-OREG-10",
+    "deviceCode": "LED-Z4"
+  },
+  {
+    "computerName": "GD4-OREG-06",
+    "deviceCode": "R3"
+  },
+  {
+    "computerName": "GD4-OREG-06",
+    "deviceCode": "R4"
+  },
+  {
+    "computerName": "GD4-OREG-06",
+    "deviceCode": "R1"
+  },
+  {
+    "computerName": "GD4-OREG-06",
+    "deviceCode": "R2"
+  },
+  {
+    "computerName": "GD4-OREG-11",
+    "deviceCode": "SE-MED"
+  },
+  {
+    "computerName": "GD4-OREG-06",
+    "deviceCode": "LED-X1"
+  },
+  {
+    "computerName": "GD4-OREG-06",
+    "deviceCode": "LED-X2"
+  }
+]
