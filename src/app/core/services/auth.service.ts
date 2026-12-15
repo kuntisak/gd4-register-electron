@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { APP_CONFIG } from '../../../environments/environment';
+import { SettingsService } from './settings.service';
 import { Observable } from 'rxjs';
 
 @Injectable({
@@ -8,7 +8,10 @@ import { Observable } from 'rxjs';
 })
 export class AuthService {
   private http = inject(HttpClient);
-  private readonly baseUrl = `http://${APP_CONFIG.api_url}:6426`;
+  private settings = inject(SettingsService);
+  private get baseUrl(): string {
+    return this.settings.serverBase();
+  }
 
   loginbarcode(username: string): Observable<any> {
     const url = `${this.baseUrl}/master/login/user`;

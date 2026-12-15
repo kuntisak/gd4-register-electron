@@ -1,0 +1,49 @@
+import { DEFAULT_SETTINGS, mergeWithDefaults } from './register-settings';
+
+describe('mergeWithDefaults', () => {
+  it('returns defaults for undefined, null and garbage', () => {
+    expect(mergeWithDefaults(undefined)).toEqual(DEFAULT_SETTINGS);
+    expect(mergeWithDefaults(null)).toEqual(DEFAULT_SETTINGS);
+    expect(mergeWithDefaults('garbage')).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('has the documented defaults', () => {
+    expect(DEFAULT_SETTINGS.serverUrl).toBe('http://192.168.34.246:6426');
+    expect(DEFAULT_SETTINGS.updateUrl).toBe('http://172.16.11.4/register');
+    expect(DEFAULT_SETTINGS.pollSeconds).toBe(10);
+    expect(DEFAULT_SETTINGS.autoReceive).toBe(true);
+    expect(DEFAULT_SETTINGS.sticker).toEqual({ printer: '', widthMm: 90, heightMm: 100, copies: 1, template: '' });
+    expect(DEFAULT_SETTINGS.guide).toEqual({ printer: '', widthMm: 80, heightMm: 'auto', copies: 1, template: '' });
+  });
+
+  it('deep merges partial input and keeps other defaults', () => {
+    const r = mergeWithDefaults({ pollSeconds: 5, sticker: { widthMm: 70 } });
+    expect(r.pollSeconds).toBe(5);
+    expect(r.sticker.widthMm).toBe(70);
+    expect(r.sticker.heightMm).toBe(DEFAULT_SETTINGS.sticker.heightMm);
+    expect(r.guide).toEqual(DEFAULT_SETTINGS.guide);
+  });
+
+  it('falls back to defaults for wrong types', () => {
+    const r = mergeWithDefaults({ pollSeconds: 'x', sticker: { widthMm: -3, template: 42, copies: 0 }, serverUrl: 5 });
+    expect(r.pollSeconds).toBe(10);
+    expect(r.sticker.widthMm).toBe(90);
+    expect(r.sticker.template).toBe('');
+    expect(r.sticker.copies).toBe(1);
+    expect(r.serverUrl).toBe(DEFAULT_SETTINGS.serverUrl);
+  });
+
+  it('clamps pollSeconds to at least 3', () => {
+    expect(mergeWithDefaults({ pollSeconds: 1 }).pollSeconds).toBe(3);
+  });
+
+  it('accepts heightMm auto but not other strings', () => {
+    expect(mergeWithDefaults({ sticker: { heightMm: 'auto' } }).sticker.heightMm).toBe('auto');
+    expect(mergeWithDefaults({ sticker: { heightMm: 'tall' } }).sticker.heightMm).toBe(100);
+  });
+
+  it('requires integer copies', () => {
+    expect(mergeWithDefaults({ guide: { copies: 2 } }).guide.copies).toBe(2);
+    expect(mergeWithDefaults({ guide: { copies: 1.5 } }).guide.copies).toBe(1);
+  });
+});

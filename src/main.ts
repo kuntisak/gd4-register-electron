@@ -1,4 +1,4 @@
-import { enableProdMode, provideZoneChangeDetection } from '@angular/core';
+import { enableProdMode, inject, provideAppInitializer, provideZoneChangeDetection } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { importProvidersFrom } from '@angular/core';
@@ -6,6 +6,7 @@ import { provideRouter, withHashLocation } from '@angular/router';
 
 import { AppComponent } from './app/app.component';
 import { APP_CONFIG } from './environments/environment';
+import { SettingsService } from './app/core/services/settings.service';
 import { CoreModule } from './app/core/core.module';
 import { SharedModule } from './app/shared/shared.module';
 import { provideTranslateService } from '@ngx-translate/core';
@@ -20,7 +21,9 @@ if (APP_CONFIG.production) {
 
 bootstrapApplication(AppComponent, {
   providers: [
-    provideZoneChangeDetection(), provideHttpClient(withInterceptorsFromDi()),
+    provideZoneChangeDetection(),
+    provideAppInitializer(() => inject(SettingsService).load()),
+    provideHttpClient(withInterceptorsFromDi()),
     provideTranslateService({
       loader: provideTranslateHttpLoader({
         prefix: './assets/i18n/',

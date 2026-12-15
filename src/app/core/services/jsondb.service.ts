@@ -37,6 +37,33 @@ class ElectronJSONFileAdapter {
 })
 export class JsondbService {
   private electronService = inject(ElectronService);
+  private baseDir: string | null = null;
+  private initPromise: Promise<void> | null = null;
+
+  /** Overrides the folder used by readdata/writedata (normally userData). */
+  setBaseDir(dir: string): void {
+    this.baseDir = dir;
+  }
+
+  /** Asks the main process for userData once (cached). No-op outside Electron. */
+  init(): Promise<void> {
+    if (!this.initPromise) {
+      this.initPromise = (async () => {
+        if (!this.electronService.isElectron) return;
+        try {
+          const dir = await this.electronService.ipcRenderer.invoke('app:get-user-data-path');
+          if (typeof dir === 'string' && dir) this.baseDir = dir;
+        } catch (e) {
+          console.error('JsondbService: cannot get userData path', e);
+        }
+      })();
+    }
+    return this.initPromise;
+  }
+
+  private get dir(): string {
+    return this.baseDir ?? APP_CONFIG.dbpath;
+  }
 
   /**
    * Reads data from a JSON file in the db path using lowdb with a custom Electron adapter.
@@ -45,8 +72,9 @@ export class JsondbService {
     if (!this.electronService.isElectron) return null;
 
     try {
+      await this.init();
       const fs = this.electronService.fs;
-      const dbPath = `${APP_CONFIG.dbpath}/${filename}`;
+      const dbPath = `${this.dir}/${filename}`;
 
       const adapter = new ElectronJSONFileAdapter(dbPath, fs);
       const db = new Low(adapter, {});
@@ -67,7 +95,8 @@ export class JsondbService {
     const fs = this.electronService.fs;
 
     try {
-      const dbDir = APP_CONFIG.dbpath;
+      await this.init();
+      const dbDir = this.dir;
       const dbPath = `${dbDir}/${filename}`;
 
       // Ensure directory exists

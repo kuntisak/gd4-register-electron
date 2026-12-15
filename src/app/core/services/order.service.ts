@@ -1,14 +1,17 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { APP_CONFIG } from '../../../environments/environment';
+import { SettingsService } from './settings.service';
 import { Observable, Subject } from 'rxjs';
 
 @Injectable({
   providedIn: 'root'
 })
 export class OrderService {
-  private http = inject(HttpClient); //http://${APP_CONFIG.api_url}:6426 || http://127.0.0.1:6426
-  private readonly baseUrl = `http://${APP_CONFIG.api_url}:6426`;
+  private http = inject(HttpClient);
+  private settings = inject(SettingsService);
+  private get baseUrl(): string {
+    return this.settings.serverBase();
+  }
 
   homeClicked$ = new Subject<void>();
 
@@ -50,7 +53,7 @@ export class OrderService {
    */
   getImageUrl(orderitemcode: string, size = 7): string {
     return orderitemcode
-      ? `${APP_CONFIG.api_url}:6426/master/drugs/image/${orderitemcode}/${size}`
+      ? `${this.baseUrl}/master/drugs/image/${orderitemcode}/${size}`
       : 'assets/no-image.png';
   }
 

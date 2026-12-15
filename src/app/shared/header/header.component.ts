@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 import { ElectronService } from '../../core/services/electron/electron.service';
-import { APP_CONFIG } from '../../../environments/environment';
+import { SettingsService } from '../../core/services/settings.service';
 
 
 @Component({
@@ -27,6 +27,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
   private router = inject(Router);
 
   private auth = inject(AuthService)
+  private settings = inject(SettingsService);
   showShutdownConfirm: boolean = false;
   assetPath: string = '';
 
@@ -126,19 +127,17 @@ export class HeaderComponent implements OnInit, OnDestroy {
 
     if (this.electronService.isElectron) {
       try {
-        const url = new URL(APP_CONFIG.api_url);
+        const url = new URL(this.settings.serverBase());
         const host = url.hostname;
+        if (!/^[A-Za-z0-9.\-]+$/.test(host)) throw new Error('bad host');
         const command = process.platform === 'win32' ? `ping -n 1 ${host}` : `ping -c 1 ${host}`;
 
         this.electronService.childProcess.exec(command, (error: any) => {
           this.isNetworkConnected = !error;
         });
       } catch (e) {
-        const host = APP_CONFIG.api_url;
-        const command = process.platform === 'win32' ? `ping -n 1 ${host}` : `ping -c 1 ${host}`;
-        this.electronService.childProcess.exec(command, (error: any) => {
-          this.isNetworkConnected = !error;
-        });
+        // Invalid server URL: never build a shell command from it.
+        this.isNetworkConnected = false;
       }
     } else {
       this.isNetworkConnected = navigator.onLine;
