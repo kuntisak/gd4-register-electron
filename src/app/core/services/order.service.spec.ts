@@ -177,6 +177,14 @@ describe('OrderService register calls', () => {
         http.verify();
       });
     }
+    it('saveRegister rejects (step 1) with no user id, before any HTTP', () => {
+      for (const u of [{ userID: '', userName: 'T' }, null as any, undefined as any]) {
+        let err: any;
+        svc.saveRegister(RX, BASKET, u).subscribe({ error: e => (err = e) });
+        expect(err?.step).toBe(1);
+      }
+      http.verify();
+    });
     it('closeJob rejects with empty rxId', () => {
       let err: any;
       svc.closeJob('', USER).subscribe({ error: e => (err = e) });

@@ -61,8 +61,8 @@ export class OrderService {
   ): Observable<any> {
     // The backend upserts: a missing/empty id would create a junk document.
     const pkgs = rx?.packagemaster;
-    if (!rx?._id || !Array.isArray(pkgs) || pkgs.length === 0 || pkgs.some(p => !p?._id) || !basket?.rfid) {
-      return throwError(() => new RegisterSaveError(`cannot save register: missing prescription id, package rows or basket (prescription ${rx?._id})`, 1));
+    if (!rx?._id || !Array.isArray(pkgs) || pkgs.length === 0 || pkgs.some(p => !p?._id) || !basket?.rfid || !user?.userID) {
+      return throwError(() => new RegisterSaveError(`cannot save register: missing prescription id, package rows, basket or user id (prescription ${rx?._id})`, 1));
     }
     const rows = pkgs.map(p => ({
       _id: p._id,
