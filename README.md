@@ -42,7 +42,7 @@ Everything is stored as JSON in Electron's **userData** folder, which is named a
 | `register-history.json` | local history (History button) |
 | `register-printlog.json` | guide sheets already printed today / sticker counter |
 
-Settings are kept on uninstall (`nsis.deleteAppDataOnUninstall: false`); delete the folder manually to reset. A missing or corrupt settings file falls back to the defaults (server `http://192.168.34.246:6426`). `npm start` outside Electron uses `./DB` instead.
+Settings are kept on uninstall (`nsis.deleteAppDataOnUninstall: false`); delete the folder manually to reset. A missing or corrupt settings file falls back to the defaults (server `http://172.16.11.2:6426`). `npm start` outside Electron uses `./DB` instead.
 
 ## Settings page (⚙ in the header)
 

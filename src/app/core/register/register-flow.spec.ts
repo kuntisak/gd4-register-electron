@@ -2,7 +2,12 @@ import { of, throwError, Observable } from 'rxjs';
 import { RegisterFlow, RegisterController, RegisterDeps } from './register-flow';
 import { RegisterSaveError } from '../services/order.service';
 
-const RX = { _id: 'rx1', prescriptionno: 'P1', packagemaster: [{ _id: 'a' }, { _id: 'b' }] };
+const RX = {
+  _id: 'rx1',
+  prescriptionno: 'P1',
+  drugs: [{ _id: 'd1' }, { _id: 'd2' }, { _id: 'd3' }],
+  packagemaster: [{ _id: 'a' }, { _id: 'b' }],
+};
 const BASKET = { rfid: 'R9', no: 9 };
 
 describe('RegisterFlow', () => {
@@ -51,8 +56,10 @@ function fakes(over: Partial<Record<string, any>> = {}) {
   const calls: string[] = [];
   const order = {
     scanGuideSheet: vi.fn((code: string) => { calls.push('scan ' + code); return of({ status: 200, data: [structuredClone(RX)] }); }),
+    getPrescriptionById: vi.fn(() => of({ status: 200, data: { prescription: [] } })),
     findBasket: vi.fn(() => { calls.push('findBasket'); return of({ status: 200, data: [BASKET] }); }),
-    reprintRows: vi.fn(() => { calls.push('basketRows'); return of({ status: 200, data: [] }); }),
+    reprintRows: vi.fn(() => of({ status: 200, data: [] })),
+    basketRows: vi.fn(() => { calls.push('basketRows'); return of({ status: 200, data: ['ไม่พบข้อมูล'] }); }),
     saveRegister: vi.fn(() => { calls.push('save'); return of({ status: 200 }); }),
     closeJob: vi.fn(() => { calls.push('close'); return of({ status: 200 }); }),
     ...over['order'],
@@ -63,7 +70,11 @@ function fakes(over: Partial<Record<string, any>> = {}) {
     ...over['print'],
   };
   const history = { add: vi.fn() };
-  const queue = { addStickers: vi.fn((n: number) => calls.push('stickers ' + n)), refresh: vi.fn(async () => { calls.push('refresh'); }) };
+  const queue = {
+    addStickers: vi.fn((n: number) => calls.push('stickers ' + n)),
+    addPaired: vi.fn((n = 1) => calls.push('paired ' + n)),
+    refresh: vi.fn(async () => { calls.push('refresh'); }),
+  };
   const toast = { success: vi.fn(), error: vi.fn() };
   const deps: RegisterDeps = {
     order, print, queue, toast, history,
@@ -82,7 +93,8 @@ describe('RegisterController', () => {
     await c.scanGuide('gd4|rx1 ');
     expect(order.scanGuideSheet).toHaveBeenCalledWith('rx1', 'PC1');
     expect(c.flow.step).toBe('scan-basket');
-    expect(c.leftRows().length).toBe(2);
+    expect(c.leftRows().length).toBe(3);
+    expect(c.rightRows().length).toBe(2);
   });
 
   it('guide not found -> Thai error, flow unchanged', async () => {
@@ -92,13 +104,48 @@ describe('RegisterController', () => {
     expect(c.flow.step).toBe('scan-guide');
   });
 
-  it('pairs: save, then print all rows once, stickers counted, refresh; rows move right and are ticked', async () => {
+  it('scan guide finds orders from other zones by 24-hex id with full rx_opd drugs via getPrescriptionById', async () => {
+    const otherId = '000000000000000000000099';
+    const fullOther = {
+      _id: otherId,
+      prescriptionno: 'P99',
+      hn: 'HN9',
+      vn: 'VN9',
+      patientname: 'Other Zone',
+      drugs: [{ _id: 'd9', orderitemcode: '1060040' }],
+      packagemaster: [{ _id: 'p9', _id_prescription: otherId, prescriptionno: 'P99' }],
+    };
+    const { c, order } = fakes({ order: {
+      scanGuideSheet: vi.fn(() => of({ status: 200, data: [] })),
+      getPrescriptionById: vi.fn(() => of({ status: 200, data: { prescription: [fullOther] } })),
+    } });
+    await c.scanGuide(otherId);
+    expect(order.getPrescriptionById).toHaveBeenCalledWith(otherId);
+    expect(c.flow.step).toBe('scan-basket');
+    expect(c.flow.rx?._id).toBe(otherId);
+    expect(c.leftRows().length).toBe(1);
+    expect(c.rightRows().length).toBe(1);
+  });
+
+  it('scan guide finds orders by prescription number via reprintRows fallback', async () => {
+    const { c, order } = fakes({ order: {
+      scanGuideSheet: vi.fn((code: string) => of({ status: 200, data: code === 'rx1' ? [structuredClone(RX)] : [] })),
+      reprintRows: vi.fn(() => of({ status: 200, data: [{ _id: 'a', _id_prescription: 'rx1', prescriptionno: 'P1' }] })),
+    } });
+    await c.scanGuide('P1');
+    expect(order.reprintRows).toHaveBeenCalledWith({ prescriptionno: 'P1' });
+    expect(order.scanGuideSheet).toHaveBeenCalledWith('rx1', 'PC1');
+    expect(c.flow.step).toBe('scan-basket');
+    expect(c.flow.rx?._id).toBe('rx1');
+  });
+
+  it('pairs: save, then print all rows once, stickers counted, refresh; packagemaster rows are ticked', async () => {
     const { c, calls, print } = fakes();
     await c.scanGuide('rx1');
     await c.scanBasket('R9');
-    expect(calls).toEqual(['scan rx1', 'findBasket', 'basketRows', 'save', 'print 2', 'stickers 2', 'refresh']);
+    expect(calls).toEqual(['scan rx1', 'findBasket', 'basketRows', 'save', 'paired 1', 'print 2', 'stickers 2', 'refresh']);
     expect(print.printMedicationLabels).toHaveBeenCalledTimes(1);
-    expect(c.leftRows()).toEqual([]);
+    expect(c.leftRows().length).toBe(3);
     expect(c.rightRows().length).toBe(2);
     expect(c.checked.size).toBe(2);
     expect(c.flow.canClose()).toBe(true);
@@ -120,38 +167,74 @@ describe('RegisterController', () => {
   });
 
   it('basket holding another open prescription -> error, nothing written', async () => {
-    const { c, order, toast } = fakes({ order: { reprintRows: vi.fn(() => of({ status: 200, data: [{ _id_prescription: 'other', basketid: 'R9', medtransferdatetime: null }] })) } });
+    const { c, order, toast } = fakes({ order: { basketRows: vi.fn(() => of({ status: 200, data: [{ _id_prescription: 'other', basketid: 'R9', medtransferdatetime: null }] })) } });
     await c.scanGuide('rx1');
     await c.scanBasket('R9');
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('ตะกร้านี้ถูกใช้งานอยู่'));
     expect(order.saveRegister).not.toHaveBeenCalled();
   });
 
+  it('basket left unclosed from an earlier day -> in use, nothing written', async () => {
+    const { c, order, toast } = fakes({ order: { basketRows: vi.fn(() => of({ status: 200, data: [{ _id_prescription: 'old', basketid: 'R9', ordercreatedate: '2026-12-10T03:00:00Z', medtransferdatetime: null }] })) } });
+    await c.scanGuide('rx1');
+    await c.scanBasket('R9');
+    expect(order.basketRows).toHaveBeenCalledWith('R9');
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('ตะกร้านี้ถูกใช้งานอยู่'));
+    expect(order.saveRegister).not.toHaveBeenCalled();
+  });
+
   it('basket used by an already-closed prescription is free', async () => {
-    const { c, order } = fakes({ order: { reprintRows: vi.fn(() => of({ status: 200, data: [{ _id_prescription: 'other', medtransferdatetime: '2026-12-15T08:00:00Z' }] })) } });
+    const { c, order } = fakes({ order: { basketRows: vi.fn(() => of({ status: 200, data: [{ _id_prescription: 'other', medtransferdatetime: '2026-12-15T08:00:00Z' }] })) } });
     await c.scanGuide('rx1');
     await c.scanBasket('R9');
     expect(order.saveRegister).toHaveBeenCalledTimes(1);
   });
 
   it('basket usage check fails -> nothing written', async () => {
-    const { c, order, toast } = fakes({ order: { reprintRows: vi.fn(() => throwError(() => new Error('down'))) } });
+    const { c, order, toast } = fakes({ order: { basketRows: vi.fn(() => throwError(() => new Error('down'))) } });
     await c.scanGuide('rx1');
     await c.scanBasket('R9');
     expect(toast.error).toHaveBeenCalled();
     expect(order.saveRegister).not.toHaveBeenCalled();
   });
 
-  it('first write fails -> error, no stickers, rows stay left, cannot close', async () => {
+  it('first write fails -> error, no stickers, nothing ticked, cannot close', async () => {
     const { c, print, toast, queue } = fakes({ order: { saveRegister: vi.fn(() => throwError(() => new RegisterSaveError('x', 1))) } });
     await c.scanGuide('rx1');
     await c.scanBasket('R9');
     expect(toast.error).toHaveBeenCalled();
     expect(print.printMedicationLabels).not.toHaveBeenCalled();
     expect(queue.addStickers).not.toHaveBeenCalled();
-    expect(c.leftRows().length).toBe(2);
-    expect(c.rightRows()).toEqual([]);
+    expect(c.leftRows().length).toBe(3);
+    expect(c.rightRows().length).toBe(2);
+    expect(c.checked.size).toBe(0);
     expect(c.flow.canClose()).toBe(false);
+  });
+
+  it('first write fails -> the basket is not shown as assigned', async () => {
+    const { c } = fakes({ order: { saveRegister: vi.fn(() => throwError(() => new RegisterSaveError('x', 1))) } });
+    await c.scanGuide('rx1');
+    await c.scanBasket('R9');
+    expect(c.flow.basket).toBeNull();
+    expect(c.flow.step).toBe('scan-basket');
+  });
+
+  it('a closed prescription is refused: not loaded, nothing written', async () => {
+    const closed = { ...structuredClone(RX), packagemaster: [{ _id: 'a', basketid: 'R1', basketno: '1', regisdatetime: 'x', medtransferdatetime: '2026-12-15T01:00:00Z' }] };
+    const { c, toast, order } = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [closed] })) } });
+    await c.scanGuide('rx1');
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('ปิดงานแล้ว'));
+    expect(c.flow.step).toBe('scan-guide');
+    expect(c.flow.rx).toBeNull();
+    expect(order.saveRegister).not.toHaveBeenCalled();
+  });
+
+  it('a basket master row without a number is refused', async () => {
+    const { c, toast, order } = fakes({ order: { findBasket: vi.fn(() => of({ status: 200, data: [{ rfid: 'R9' }] })) } });
+    await c.scanGuide('rx1');
+    await c.scanBasket('R9');
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('ไม่ถูกต้อง'));
+    expect(order.saveRegister).not.toHaveBeenCalled();
   });
 
   it('second write fails -> retried once automatically, then succeeds', async () => {
@@ -315,6 +398,43 @@ describe('RegisterController', () => {
     const p2 = c.scanBasket('R9');
     await Promise.all([p1, p2]);
     expect(order.saveRegister).toHaveBeenCalledTimes(1);
+  });
+
+  it('clear resets the screen without writing anything', async () => {
+    const { c, order } = fakes();
+    await c.scanGuide('rx1');
+    await c.scanBasket('R9');
+    order.closeJob.mockClear();
+    c.clear();
+    expect(c.flow.step).toBe('scan-guide');
+    expect(c.flow.rx).toBeNull();
+    expect(c.leftRows()).toEqual([]);
+    expect(c.rightRows()).toEqual([]);
+    expect(c.checked.size).toBe(0);
+    expect(order.closeJob).not.toHaveBeenCalled();
+  });
+
+  it('aligns rightRows (packagemaster) to the same order as leftRows (rx_opd) and reports packStatus', async () => {
+    const unordered = {
+      _id: 'rx2',
+      prescriptionno: 'P2',
+      drugs: [
+        { _id: 'd2', seq: '2', itemkeyid: 'k2', orderitemcode: 'B', orderqty: '10' },
+        { _id: 'd1', seq: '1', itemkeyid: 'k1', orderitemcode: 'A', orderqty: '5' },
+        { _id: 'd3', seq: '3', itemkeyid: 'k3', orderitemcode: 'C', orderqty: '2' },
+      ],
+      packagemaster: [
+        { _id: 'p2', seq: 2, itemkeyid: 'k2', orderitemcode: 'B^10', orderqty: 6 },
+        { _id: 'p1', seq: 1, itemkeyid: 'k1', orderitemcode: 'A', orderqty: 5 },
+      ],
+    };
+    const { c } = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [unordered] })) } });
+    await c.scanGuide('rx2');
+    expect(c.leftRows().map(r => r.orderitemcode)).toEqual(['A', 'B', 'C']);
+    expect(c.rightRows().map(r => r._id)).toEqual(['p1', 'p2']);
+    expect(c.packStatus(c.leftRows()[0])).toBe('ok');
+    expect(c.packStatus(c.leftRows()[1])).toBe('mismatch');
+    expect(c.packStatus(c.leftRows()[2])).toBe('missing');
   });
 });
 
@@ -542,7 +662,7 @@ describe('RegisterController reprint target and confirmation', () => {
     const { c, print } = fakes({ order });
     c.rxNo = 'P7';
     await c.reprintGuide();
-    order.scanGuideSheet.mockImplementation(() => of({ status: 200, data: [{ _id: 'rxY', prescriptionno: 'P8', packagemaster: [] }] }));
+    order.scanGuideSheet.mockImplementation(() => of({ status: 200, data: [{ _id: 'rxY', prescriptionno: 'P8', hn: 'HN8', packagemaster: [] }] }));
     c.rxNo = 'P8';
     await c.reprintGuide();
     expect(c.pendingReprint?.prescriptionno).toBe('P8');

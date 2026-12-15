@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { SettingsService } from './settings.service';
-import { Observable, catchError, map, switchMap, throwError } from 'rxjs';
+import { Observable, catchError, forkJoin, map, of, switchMap, throwError } from 'rxjs';
 
 /** A failed register write; `step` 1 = package rows, 2 = prescription. */
 export class RegisterSaveError extends Error {
@@ -35,6 +35,33 @@ export class OrderService {
     return this.http.post(`${this.baseUrl}/packagemaster/order/firstzone`, { computername: computerName });
   }
 
+  /** Devices matching the filter (read only): { status, data: [{ deviceName, sortOrder, orderzone, computerName, ... }] }. */
+  getDevices(filter: { computerName: string } | { orderzone: number }): Observable<any> {
+    return this.http.post(`${this.baseUrl}/device/all`, { ...filter });
+  }
+
+  /**
+   * Every device in the zone(s) of this computer (read only). One zone holds many
+   * devices, also of other computers. Falls back to this computer's own devices when
+   * the zone lookup fails, and to [] when the computer has none.
+   */
+  getZoneDevices(computerName: string): Observable<any[]> {
+    const rowsOf = (res: any): any[] => (res?.status === 200 && Array.isArray(res.data) ? res.data : []);
+    return this.getDevices({ computerName }).pipe(
+      map(rowsOf),
+      switchMap((own) => {
+        const zones = [...new Set(own.map((r: any) => r?.orderzone).filter((z: unknown) => typeof z === 'number'))] as number[];
+        if (!zones.length) return of(own);
+        return forkJoin(zones.map(z => this.getDevices({ orderzone: z }))).pipe(
+          // A zone answered with a fault status (not an HTTP error): show this computer's own devices
+          // rather than an empty badge.
+          map(all => (all.every(r => r?.status === 200 && Array.isArray(r.data)) ? all.flatMap(rowsOf) : own)),
+          catchError(() => of(own)),
+        );
+      }),
+    );
+  }
+
   /** Waiting / total counters for this computer. */
   getRegisterCounts(computerName: string): Observable<any> {
     return this.http.post(`${this.baseUrl}/packagemaster/countzone`, { computername: computerName });
@@ -46,6 +73,11 @@ export class OrderService {
       computername: computerName,
       itemidentify
     });
+  }
+
+  /** Full rx_opd prescription (with both `drugs` and `packagemaster`) by _id, across all zones. */
+  getPrescriptionById(id: string): Observable<any> {
+    return this.http.post(`${this.baseUrl}/order/device/package/pres/v2`, { _id: id });
   }
 
   /**
@@ -134,6 +166,15 @@ export class OrderService {
   /** Today's rows matching the filter keys, e.g. { prescriptionno } or { basketid }. */
   reprintRows(filter: Record<string, string>): Observable<any> {
     return this.http.post(`${this.baseUrl}/packagemaster/order/orderbasket`, { ...filter });
+  }
+
+  /**
+   * Rows of the basket's most recent round, whatever the day (read only). Unlike
+   * reprintRows it also sees a basket left unclosed since an earlier day.
+   * When the basket was never used, data is ["ไม่พบข้อมูล"] (a string, not a row).
+   */
+  basketRows(rfid: string): Observable<any> {
+    return this.http.post(`${this.baseUrl}/packagemaster/order/basketrfidv2`, { rfid });
   }
 
 }

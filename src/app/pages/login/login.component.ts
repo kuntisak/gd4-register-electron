@@ -1,13 +1,13 @@
 import { Component, OnInit, OnDestroy, HostListener, inject, ElementRef, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { AuthService, ElectronService } from '../../core/services';
 
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './login.component.html',
   styleUrl: './login.component.scss'
 })
@@ -43,14 +43,14 @@ export class LoginComponent implements OnInit, OnDestroy {
     if (this.electronService.isElectron) {
       this.electronService.ipcRenderer.invoke('app:get-version').then(version => {
         this.appVersion = version;
-      });
+      }).catch(() => {});
 
       this.electronService.ipcRenderer.invoke('app:get-build-info').then(build => {
         if (build) {
           const date = new Date(build);
           this.buildDate = `${date.toLocaleDateString()} ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
         }
-      });
+      }).catch(() => {});
     }
   }
 
@@ -80,67 +80,52 @@ export class LoginComponent implements OnInit, OnDestroy {
   }
 
   onBarcodeScanned(code: string) {
-    console.log('Barcode recognized:', code);
+    if (this.isLoading) return;
     this.showBarcodeHint = true;
-
-    const barcode = code.split("gd4|")[1] ?? '';
-    console.log('Barcode:', barcode);
-
-    this.username = barcode;
-    this.password = 'badge-autologin'; // Simulator for badge-based auth
-
-    // Auto login after scanning
-    this.onSubmit();
-
     setTimeout(() => this.showBarcodeHint = false, 3000);
+
+    const barcode = code.split('gd4|')[1] ?? '';
+    this.username = barcode;
+    this.password = '';
+    if (!barcode) {
+      this.errorMessage = 'Please provide both credentials';
+      return;
+    }
+    // Badge login: the badge itself is the credential, so it has its own call. It is never
+    // reachable from the form (a typed password is always checked by the server).
+    this.submit(this.authService.loginbarcode(barcode));
   }
 
   onSubmit() {
+    if (this.isLoading) return;
     if (!this.username || !this.password) {
       this.errorMessage = 'Please provide both credentials';
       return;
     }
+    this.submit(this.authService.login(this.username, this.password));
+  }
 
+  /** One login request at a time: a double Enter / double scan must not send it twice. */
+  private submit(request: import('rxjs').Observable<any>) {
+    if (this.isLoading) return;
     this.isLoading = true;
     this.errorMessage = '';
-    if (this.password == 'badge-autologin') {
-      // Real Authentication from API
-      this.authService.loginbarcode(this.username).subscribe({
-        next: (res) => {
-          this.isLoading = false;
-          if (res.status == 200 && res.data != null) {
-            console.log('Login Success:', res);
-            this.authService.setUser(res.data);
-            this.router.navigate(['/']);
-          } else {
-            this.errorMessage = 'Invalid credentials or connection error. Please try again.';
-          }
-        },
-        error: (err) => {
-          this.isLoading = false;
-          console.error('Login Error:', err);
+    request.subscribe({
+      next: (res) => {
+        this.isLoading = false;
+        if (res?.status == 200 && res.data != null) {
+          this.authService.setUser(res.data);
+          this.router.navigate(['/']);
+        } else {
           this.errorMessage = 'Invalid credentials or connection error. Please try again.';
         }
-      });
-    } else {
-      this.authService.login(this.username, this.password).subscribe({
-        next: (res) => {
-          this.isLoading = false;
-          if (res.status == 200 && res.data != null) {
-            console.log('Login Success:', res);
-            this.authService.setUser(res.data);
-            this.router.navigate(['/']);
-          } else {
-            this.errorMessage = 'Invalid credentials or connection error. Please try again.';
-          }
-        },
-        error: (err) => {
-          this.isLoading = false;
-          console.error('Login Error:', err);
-          this.errorMessage = 'Invalid credentials or connection error. Please try again.';
-        }
-      });
-    }
+      },
+      error: (err) => {
+        this.isLoading = false;
+        console.error('Login Error:', err);
+        this.errorMessage = 'Invalid credentials or connection error. Please try again.';
+      }
+    });
   }
 
   closeApp() {

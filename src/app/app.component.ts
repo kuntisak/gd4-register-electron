@@ -30,7 +30,7 @@ export class AppComponent {
     if (this.electronService.isElectron) {
       this.updateService.start();
       console.log('Run in electron');
-      void this.electronService.ipcRenderer.invoke('app:get-version').then(v => console.log('App version:', v));
+      void this.electronService.ipcRenderer.invoke('app:get-version').then(v => console.log('App version:', v)).catch(() => {});
     } else {
       console.log('Run in browser');
     }

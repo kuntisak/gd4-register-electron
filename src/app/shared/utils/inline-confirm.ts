@@ -3,8 +3,13 @@
  * The native confirm() in Electron on Windows can leave the whole window
  * unable to focus <input> elements after it closes.
  */
+let openDialog: Promise<boolean> | null = null;
+
 export function inlineConfirm(message: string): Promise<boolean> {
-  return new Promise<boolean>((resolve) => {
+  // One dialog at a time: a second call (double click) shares the open one instead of stacking another
+  // whose keyboard handler would also answer the same Enter.
+  if (openDialog) return openDialog;
+  const p = new Promise<boolean>((resolve) => {
     const overlay = document.createElement('div');
     overlay.style.cssText =
       'position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:2147483647;display:flex;align-items:center;justify-content:center;';
@@ -24,6 +29,7 @@ export function inlineConfirm(message: string): Promise<boolean> {
     const done = (result: boolean) => {
       document.removeEventListener('keydown', onKey, true);
       overlay.remove();
+      openDialog = null;
       resolve(result);
     };
     // A barcode/badge scanner types its code in a burst and ends with Enter.
@@ -40,7 +46,8 @@ export function inlineConfirm(message: string): Promise<boolean> {
         done(false);
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        if (Date.now() - lastOtherKeyAt > scanGapMs) done(true);
+        // Enter answers with the focused button (Cancel stays Cancel), like a native dialog.
+        if (Date.now() - lastOtherKeyAt > scanGapMs) done(document.activeElement !== cancelBtn);
       } else if (e.key === 'Tab') {
         // let focus move between the two buttons
       } else {
@@ -61,11 +68,14 @@ export function inlineConfirm(message: string): Promise<boolean> {
     };
 
     const okBtn = mkBtn('ตกลง', true, true);
-    actions.append(okBtn, mkBtn('ยกเลิก', false, false));
+    const cancelBtn = mkBtn('ยกเลิก', false, false);
+    actions.append(okBtn, cancelBtn);
     box.append(text, actions);
     overlay.append(box);
     document.body.append(overlay);
     document.addEventListener('keydown', onKey, true);
     okBtn.focus();
   });
+  openDialog = p;
+  return p;
 }

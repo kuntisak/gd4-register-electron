@@ -63,6 +63,17 @@ $shadow-xl: 0 20px 48px rgba(78, 109, 140, 0.18), 0 8px 20px rgba(0, 0, 0, 0.1);
   box-shadow: $shadow-xl;
   animation: fadeInUp 0.6s cubic-bezier(0.22, 1, 0.36, 1);
 
+  .settings-link {
+    display: block;
+    margin-top: 16px;
+    text-align: center;
+    font-size: 0.85rem;
+    color: #64748b;
+    text-decoration: none;
+
+    &:hover { color: #1e3a8a; text-decoration: underline; }
+  }
+
   .close-app-btn {
     position: absolute;
     top: 20px;

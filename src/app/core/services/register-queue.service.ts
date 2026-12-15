@@ -1,9 +1,10 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { firstValueFrom, timeout } from 'rxjs';
+import { catchError, firstValueFrom, of, timeout } from 'rxjs';
 import { OrderService } from './order.service';
 import { PrintService } from './print.service';
 import { SettingsService } from './settings.service';
 import { JsondbService } from './jsondb.service';
+import { AuthService } from './auth.service';
 import { PrintLog } from '../register/print-log';
 import { HistoryService } from '../register/history';
 import { nextToPrint } from '../register/queue-poller';
@@ -16,6 +17,7 @@ export class RegisterQueueService {
   private order = inject(OrderService);
   private print = inject(PrintService);
   private settings = inject(SettingsService);
+  private auth = inject(AuthService, { optional: true });
   private log = new PrintLog(inject(JsondbService));
   private history = inject(HistoryService);
   private runner = new SequentialRunner();
@@ -26,6 +28,10 @@ export class RegisterQueueService {
   private gen = 0;
   private resetAuto = false;
   private inFlight = new Set<string>();
+  /** A refresh() asked for while a poll was running: run once more right after it. */
+  private rerun = false;
+  /** Guide prints that failed: retried with a growing pause instead of on every poll. */
+  private printFailures = new Map<string, { n: number; at: number }>();
 
   readonly offline = signal(false);
   readonly autoOn = signal(this.settings.settings().autoReceive);
@@ -43,11 +49,13 @@ export class RegisterQueueService {
 
   /** Re-arms the timer with the current pollSeconds (settings save). Keeps autoOn; old polls are abandoned. */
   restart(): void {
+    // Only a started queue is re-armed: after logout (stop) a settings save must not wake it up.
+    const wasRunning = !!this.timer;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.gen++;
     this.polling = false;
-    this.arm();
+    if (wasRunning) this.arm();
   }
 
   private arm(): void {
@@ -63,6 +71,7 @@ export class RegisterQueueService {
     this.timer = null;
     this.gen++;
     this.polling = false;
+    this.rerun = false;
     this.resetAuto = true;
   }
 
@@ -75,34 +84,59 @@ export class RegisterQueueService {
     void this.ensureLog().then(() => this.log.addStickers(n));
   }
 
+  addPaired(n = 1): void {
+    this.counts.update(c => ({ ...c, total: c.total + n }));
+    void this.ensureLog().then(() => this.log.addPaired(n));
+  }
+
   private ensureLog(): Promise<void> {
     return (this.logLoaded ??= this.log.load());
   }
 
   async refresh(): Promise<void> {
-    if (this.polling) return;
+    if (this.polling) {
+      this.rerun = true; // e.g. right after saving a pairing: the counters must not wait for the next tick
+      return;
+    }
     this.polling = true;
     const gen = this.gen;
     try {
       await this.ensureLog();
       if (gen !== this.gen) return;
       const name = this.settings.computerName();
-      const ms = Math.min(this.settings.settings().pollSeconds * 1000, 8000);
-      const [next, counts] = await Promise.all([
+      const userId = this.auth?.getUser()?.userID ? String(this.auth.getUser().userID) : '';
+      const ms = Math.min(Math.max(this.settings.settings().pollSeconds * 1000 || 0, 5000), 8000);
+      const [next, counts, userRows] = await Promise.all([
         firstValueFrom(this.order.getNextRegister(name).pipe(timeout(ms))),
         firstValueFrom(this.order.getRegisterCounts(name).pipe(timeout(ms))),
+        userId && this.order.reprintRows
+          ? firstValueFrom(this.order.reprintRows({ regisuserid: userId }).pipe(timeout(ms), catchError(() => of(null))))
+          : Promise.resolve(null),
       ]);
       if (gen !== this.gen) return;
+      // A server fault answered over HTTP is not "nothing waiting" (firstzone answers 201 + [] for an empty queue).
+      if (counts?.status !== 200) throw new Error(`countzone status ${counts?.status}`);
+      if (next?.status !== 200 && next?.status !== 201) throw new Error(`firstzone status ${next?.status}`);
       this.offline.set(false);
       const row = counts?.data?.[0];
+      let total = this.log.pairedToday();
+      if (userRows?.status === 200 && Array.isArray(userRows.data)) {
+        total = new Set(
+          userRows.data
+            .filter((r: any) => r && typeof r === 'object' && r._id_prescription)
+            .map((r: any) => String(r._id_prescription))
+        ).size;
+      }
       this.counts.set({
         waiting: Number(row?.jobscount) || 0,
-        total: Number(row?.jobstotal) || 0,
+        total,
         stickers: this.log.stickersToday(),
       });
       if (this.autoOn()) {
+        const now = Date.now();
+        const cooling = [...this.printFailures].filter(([, f]) => now - f.at < Math.min((f.n - 1) * 30_000, 300_000)).map(([id]) => id);
         const rx = nextToPrint(next?.status === 200 ? next.data?.[0] ?? null : null,
-          new Set([...this.log.printedIds(), ...this.inFlight]));
+          new Set([...this.log.printedIds(), ...this.inFlight, ...cooling]));
         if (rx) this.enqueuePrint(rx);
       }
     } catch (e) {
@@ -110,8 +144,19 @@ export class RegisterQueueService {
       console.warn('RegisterQueueService: poll failed', e);
       this.offline.set(true);
     } finally {
-      if (gen === this.gen) this.polling = false;
+      if (gen === this.gen) {
+        this.polling = false;
+        if (this.rerun) {
+          this.rerun = false;
+          void this.refresh();
+        }
+      }
     }
+  }
+
+  private noteFailure(id: string): void {
+    const f = this.printFailures.get(id);
+    this.printFailures.set(id, { n: (f?.n ?? 0) + 1, at: Date.now() });
   }
 
   private enqueuePrint(rx: any): void {
@@ -121,12 +166,17 @@ export class RegisterQueueService {
       try {
         const res = await this.print.printGuideSheet(rx);
         if (res?.success) {
+          this.printFailures.delete(id);
           await this.log.markPrinted(id);
           this.history.add({ prescriptionNo: String(rx.prescriptionno ?? rx._id), action: 'guide' });
         }
-        else console.warn('RegisterQueueService: guide sheet print failed', res?.error);
+        else {
+          console.warn('RegisterQueueService: guide sheet print failed', res?.error);
+          this.noteFailure(id);
+        }
       } catch (e) {
         console.warn('RegisterQueueService: guide sheet print failed', e);
+        this.noteFailure(id);
       } finally {
         this.inFlight.delete(id);
       }

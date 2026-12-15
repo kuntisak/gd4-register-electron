@@ -31,7 +31,7 @@ import { UpdateService } from '../../../core/services/update.service';
             <div class="notes">
               <strong>{{ rel.title }}</strong>
               <ul>
-                @for (h of rel.highlights.slice(0, 3); track $index) {
+                @for (h of (rel.highlights ?? []).slice(0, 3); track $index) {
                   <li>{{ h }}</li>
                 }
               </ul>

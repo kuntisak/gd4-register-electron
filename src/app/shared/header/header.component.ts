@@ -1,10 +1,13 @@
-import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { Component, OnInit, OnDestroy, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 import { ElectronService } from '../../core/services/electron/electron.service';
 import { SettingsService } from '../../core/services/settings.service';
 import { RegisterQueueService } from '../../core/services/register-queue.service';
+import { OrderService } from '../../core/services/order.service';
+import { UpdateService } from '../../core/services/update.service';
+import { DeviceItem, zoneDeviceItems } from '../../core/register/device-names';
 
 /**
  * Hostname of the server URL if it is safe to put in a ping command line
@@ -52,6 +55,30 @@ export class HeaderComponent implements OnInit, OnDestroy {
     return this.settings.computerName();
   }
 
+  private order = inject(OrderService);
+  private updates = inject(UpdateService);
+  /** deviceName of every device in this computer's zone, in sortOrder (one zone has many). */
+  readonly devices = signal<DeviceItem[]>([]);
+
+  constructor() {
+    // Reload when the computer name or the server changes in Settings. Read only.
+    effect((onCleanup) => {
+      const name = this.settings.computerName();
+      this.settings.serverBase();
+      const sub = this.order.getZoneDevices(name).subscribe({
+        next: (rows) => this.devices.set(zoneDeviceItems(rows, name)),
+        error: () => this.devices.set([]),
+      });
+      onCleanup(() => sub.unsubscribe());
+    });
+  }
+
+  /** Full text for the badge tooltip (the badge itself is cut when the list is long). */
+  get badgeTitle(): string {
+    const items = this.devices();
+    return items.length ? `${this.computerName}: ${items.map(i => i.name).join(', ')}` : this.computerName;
+  }
+
   /** Host shown in the connection tooltip. */
   get serverHost(): string {
     return pingHost(this.settings.serverBase()) || '-';
@@ -71,7 +98,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
     if (this.electronService.isElectron) {
       this.electronService.ipcRenderer.invoke('app:get-version').then((version: string) => {
         this.appVersion = version;
-      });
+      }).catch(() => {});
     }
     this.checkNetworkStatus();
     this.clockInterval = setInterval(() => {
@@ -102,8 +129,14 @@ export class HeaderComponent implements OnInit, OnDestroy {
   logout() {
     // The queue is a root singleton: without this the next user inherits the poll timer and auto print.
     this.queue.stop();
-    this.auth.logoff()
+    this.auth.logoff();
+    this.MY = null; // do not show the previous user until the next status tick
     this.router.navigate(['/login']);
+  }
+
+  /** Version badge / menu item: ask the update server now (the banner appears if a newer version exists). */
+  checkUpdate(): void {
+    void this.updates.checkNow();
   }
 
   closeApp() {

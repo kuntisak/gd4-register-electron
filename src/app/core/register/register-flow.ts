@@ -42,8 +42,10 @@ export class RegisterFlow {
 export interface RegisterDeps {
   order: {
     scanGuideSheet(itemidentify: string, computerName: string): Observable<any>;
+    getPrescriptionById?(id: string): Observable<any>;
     findBasket(code: string): Observable<any>;
     reprintRows(filter: Record<string, string>): Observable<any>;
+    basketRows(rfid: string): Observable<any>;
     saveRegister(rx: any, basket: Basket, user: RegisterUser): Observable<any>;
     closeJob(rxId: string, user: RegisterUser): Observable<any>;
   };
@@ -52,13 +54,62 @@ export interface RegisterDeps {
     printGuideSheet(rx: any): Promise<{ success: boolean; error?: string }>;
   };
   history: { add(e: Omit<HistoryEntry, 'at'>): void };
-  queue: { addStickers(n: number): void; refresh(): Promise<void> };
+  queue: { addStickers(n: number): void; addPaired?(n?: number): void; refresh(): Promise<void> };
   toast: { success(m: string): void; error(m: string): void };
   user(): RegisterUser | null;
   computerName(): string;
 }
 
 const errText = (e: any) => e?.message || String(e ?? 'unknown error');
+const isObjectId = (s: string) => /^[0-9a-f]{24}$/i.test(s);
+const baseCode = (code: any) => String(code ?? '').split('^')[0].trim();
+const seqNum = (r: any, fallback: number) => {
+  const n = Number(r?.seq);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+
+/** Match a packagemaster row to its index in the sorted rx_opd drugs list, or -1 if unmatched. */
+function matchDrugIndex(pkg: any, drugs: any[]): number {
+  if (pkg?.itemkeyid) {
+    const i = drugs.findIndex(d => d?.itemkeyid && String(d.itemkeyid) === String(pkg.itemkeyid));
+    if (i >= 0) return i;
+  }
+  const pSeq = Number(pkg?.seq);
+  if (Number.isFinite(pSeq) && pSeq > 0) {
+    const i = drugs.findIndex(d => Number(d?.seq) === pSeq);
+    if (i >= 0) return i;
+  }
+  const pCode = baseCode(pkg?.orderitemcode);
+  if (pCode) {
+    const i = drugs.findIndex(d => baseCode(d?.orderitemcode) === pCode);
+    if (i >= 0) return i;
+  }
+  return -1;
+}
+
+/** Build a prescription-shaped object from packagemaster rows when itemidentify (zone-scoped) has no match. */
+function rxFromPackageRows(id: string, rows: any[], fallbackCode: string): any {
+  const first = rows[0] ?? {};
+  return {
+    _id: id,
+    prescriptionno: first.prescriptionno ?? fallbackCode,
+    hn: first.hn,
+    vn: first.vn,
+    qn: first.qn,
+    patientname: first.patientname,
+    patientdob: first.patientdob,
+    sex: first.sex,
+    wardcode: first.wardcode,
+    wardname: first.wardname,
+    doctorouttypecode: first.doctorouttypecode,
+    doctorouttypedesc: first.doctorouttypedesc,
+    ordercreatedate: first.ordercreatedate,
+    regisdatetime: rows.find(p => p?.regisdatetime)?.regisdatetime ?? null,
+    medtransferdatetime: rows.find(p => p?.medtransferdatetime)?.medtransferdatetime ?? null,
+    drugs: [],
+    packagemaster: rows,
+  };
+}
 
 /**
  * Register page behaviour without Angular: scan guide sheet, pair basket
@@ -78,11 +129,50 @@ export class RegisterController {
   private rows(): any[] {
     return this.flow.rx?.packagemaster ?? [];
   }
+  /** Original prescription drugs from rx_opd (before pack splitting), sorted by seq. */
   leftRows(): any[] {
-    return this.flow.step === 'ready-to-close' ? [] : this.rows();
+    const list: any[] = this.flow.rx?.drugs ?? [];
+    if (list.length <= 1) return list;
+    return list
+      .map((row, idx) => ({ row, idx }))
+      .sort((a, b) => seqNum(a.row, a.idx + 1) - seqNum(b.row, b.idx + 1) || a.idx - b.idx)
+      .map(x => x.row);
   }
+  /** Split pack rows from packagemaster, aligned to the same order as leftRows(). */
   rightRows(): any[] {
-    return this.flow.step === 'ready-to-close' ? this.rows() : [];
+    const pkgs = this.rows();
+    if (pkgs.length <= 1) return pkgs;
+    const drugs = this.leftRows();
+    return pkgs
+      .map((row, idx) => {
+        const drugIdx = drugs.length ? matchDrugIndex(row, drugs) : -1;
+        return { row, idx, drugIdx, seq: seqNum(row, idx + 1) };
+      })
+      .sort((a, b) => {
+        const aKey = a.drugIdx >= 0 ? a.drugIdx : 1_000_000 + a.seq;
+        const bKey = b.drugIdx >= 0 ? b.drugIdx : 1_000_000 + b.seq;
+        return aKey - bKey || a.idx - b.idx;
+      })
+      .map(x => x.row);
+  }
+  /** Compare a rx_opd drug's qty against its matched packagemaster rows: 'ok' | 'mismatch' | 'missing'. */
+  packStatus(drug: any): 'ok' | 'mismatch' | 'missing' {
+    const drugs = this.leftRows();
+    const targetIdx = drugs.indexOf(drug);
+    if (targetIdx < 0) return 'missing';
+    const matched = this.rows().filter(p => matchDrugIndex(p, drugs) === targetIdx);
+    if (matched.length === 0) return 'missing';
+    const expected = Number(drug?.orderqty);
+    const actual = matched.reduce((sum, p) => sum + (Number(p?.orderqty) || 0), 0);
+    return Number.isFinite(expected) && actual === expected ? 'ok' : 'mismatch';
+  }
+  /** Clear the loaded prescription and reset the screen back to idle (read-only; writes nothing). */
+  clear(): void {
+    if (this.busy || this.closing) return;
+    this.flow.reset();
+    this.pendingBasket = null;
+    this.clearReprint();
+    this.checked = new Set();
   }
   selectAll(): void {
     this.checked = new Set(this.rightRows().map(r => String(r._id)));
@@ -112,6 +202,53 @@ export class RegisterController {
     return null;
   }
 
+  /** Fetch full rx_opd document (with drugs + packagemaster) by _id across all zones, or null. */
+  private async fetchFullPrescriptionById(id: string): Promise<any | null> {
+    if (!this.deps.order.getPrescriptionById) return null;
+    try {
+      const res = await firstValueFrom(this.deps.order.getPrescriptionById(id));
+      const rx = res?.status === 200 ? (res.data?.prescription?.[0] ?? res.data?.[0]) : null;
+      return rx?._id ? rx : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Look up any order by guide-sheet barcode (_id) or prescription number, across all zones.
+   * Tries itemidentify first (this computer's zone), then /order/device/package/pres/v2
+   * (full rx_opd with drugs + packagemaster across all zones), then orderbasket as last fallback.
+   */
+  private async findPrescription(code: string): Promise<any | null> {
+    const res = await firstValueFrom(this.deps.order.scanGuideSheet(code, this.deps.computerName()));
+    const direct = res?.status === 200 ? res.data?.[0] : null;
+    if (direct?._id) return direct;
+
+    const byId = isObjectId(code);
+    if (byId) {
+      const fullById = await this.fetchFullPrescriptionById(code);
+      if (fullById) return fullById;
+    }
+
+    const r = await firstValueFrom(this.deps.order.reprintRows(byId ? { _id_prescription: code } : { prescriptionno: code }));
+    const rows: any[] = r?.status === 200 && Array.isArray(r.data) ? r.data.filter((x: any) => x?._id_prescription) : [];
+    if (rows.length === 0) return null;
+
+    const ids = new Set<string>(rows.map(x => String(x._id_prescription)));
+    if (ids.size > 1) {
+      throw new Error(`เลข ${code} ตรงกับหลายใบสั่งยา กรุณาสแกนใบนำทางแทน`);
+    }
+    const id = [...ids][0];
+    if (!byId) {
+      const fullRes = await firstValueFrom(this.deps.order.scanGuideSheet(id, this.deps.computerName()));
+      const fullRx = fullRes?.status === 200 ? fullRes.data?.[0] : null;
+      if (fullRx?._id) return fullRx;
+      const crossZoneRx = await this.fetchFullPrescriptionById(id);
+      if (crossZoneRx) return crossZoneRx;
+    }
+    return rxFromPackageRows(id, rows, code);
+  }
+
   async scanGuide(raw: string): Promise<void> {
     const code = normalizeScan(raw);
     if (!code || this.busy || this.closing) return;
@@ -122,10 +259,14 @@ export class RegisterController {
     }
     this.busy = true;
     try {
-      const res = await firstValueFrom(this.deps.order.scanGuideSheet(code, this.deps.computerName()));
-      const rx = res?.status === 200 ? res.data?.[0] : null;
+      const rx = await this.findPrescription(code);
       if (!rx?._id) {
         this.deps.toast.error(`ไม่พบใบสั่งยา ${code}`);
+        return;
+      }
+      if (rx.medtransferdatetime || (rx.packagemaster ?? []).some((p: any) => p?.medtransferdatetime)) {
+        // A closed job must not be paired or closed again (that would overwrite who closed it and when).
+        this.deps.toast.error(`ใบสั่งยา ${rx.prescriptionno ?? rx._id} ปิดงานแล้ว`);
         return;
       }
       const withBasket = (rx.packagemaster ?? []).filter((p: any) => p?.basketid);
@@ -189,9 +330,14 @@ export class RegisterController {
         return;
       }
       const basket: Basket = { rfid: found.rfid, no: Number(found.no) };
-      // The basket master does not say whether a basket is in use: look at today's
-      // rows already carrying this basket. Any row of another, unclosed prescription = in use.
-      const used = await firstValueFrom(this.deps.order.reprintRows({ basketid: basket.rfid }));
+      if (!Number.isFinite(basket.no)) {
+        this.deps.toast.error(`ข้อมูลตะกร้า ${code} ไม่ถูกต้อง (ไม่มีเลขตะกร้า)`);
+        return;
+      }
+      // The basket master does not say whether a basket is in use: look at the latest
+      // round of rows carrying this basket (any day). Any row of another, unclosed
+      // prescription = in use.
+      const used = await firstValueFrom(this.deps.order.basketRows(basket.rfid));
       if (used?.status !== 200 || !Array.isArray(used.data)) {
         throw new Error('ตรวจสอบตะกร้าไม่สำเร็จ');
       }
@@ -227,6 +373,7 @@ export class RegisterController {
     const rx = this.flow.rx;
     const user = this.deps.user();
     if (!user?.userID) {
+      this.flow.basket = null;
       this.deps.toast.error('ไม่พบผู้ใช้งาน กรุณาเข้าสู่ระบบใหม่');
       return;
     }
@@ -244,6 +391,8 @@ export class RegisterController {
         this.pendingBasket = basket;
         this.deps.toast.error(`บันทึกใบสั่งยาไม่สำเร็จ กด "บันทึกซ้ำ" เพื่อลองใหม่: ${errText(e)}`);
       } else {
+        // Nothing was written: do not show the basket as assigned.
+        this.flow.basket = null;
         this.deps.toast.error(`บันทึกตะกร้าไม่สำเร็จ: ${errText(e)}`);
       }
       return;
@@ -254,6 +403,7 @@ export class RegisterController {
     this.selectAll();
     this.deps.toast.success(`ใบสั่งยา ${rx.prescriptionno ?? rx._id} เข้าตะกร้า ${basket.no} แล้ว`);
     this.record('pair', rx, basket.no);
+    this.deps.queue.addPaired?.(1);
 
     const labels = this.rows().map(drug => ({ rx, drug }));
     try {
@@ -307,13 +457,14 @@ export class RegisterController {
     this.busy = true;
     try {
       let id: string;
+      let fallbackRows: any[] = [];
       if (!code || (loaded && (code === String(loaded.prescriptionno) || code === String(loaded._id)))) {
         id = String(loaded._id);
       } else {
-        const r = await firstValueFrom(this.deps.order.reprintRows({ prescriptionno: code }));
-        const ids = new Set<string>(
-          (r?.status === 200 && Array.isArray(r.data) ? r.data : [])
-            .filter((x: any) => x?._id_prescription).map((x: any) => String(x._id_prescription)));
+        const byId = isObjectId(code);
+        const r = await firstValueFrom(this.deps.order.reprintRows(byId ? { _id_prescription: code } : { prescriptionno: code }));
+        fallbackRows = r?.status === 200 && Array.isArray(r.data) ? r.data.filter((x: any) => x?._id_prescription) : [];
+        const ids = new Set<string>(fallbackRows.map((x: any) => String(x._id_prescription)));
         if (ids.size > 1) {
           this.clearReprint();
           this.deps.toast.error(`เลข ${code} ตรงกับหลายใบสั่งยา กรุณาสแกนใบนำทางแทน`);
@@ -322,7 +473,18 @@ export class RegisterController {
         id = ids.size === 1 ? [...ids][0] : code; // not a number of today: try it as a guide barcode
       }
       const res = await firstValueFrom(this.deps.order.scanGuideSheet(id, this.deps.computerName()));
-      const rx = res?.status === 200 ? res.data?.[0] : null;
+      let rx = res?.status === 200 ? res.data?.[0] : null;
+      if (!rx?._id && isObjectId(id)) {
+        rx = await this.fetchFullPrescriptionById(id);
+      }
+      if (!rx?._id && fallbackRows.length > 0) {
+        rx = rxFromPackageRows(id, fallbackRows, code || id);
+      }
+      if (!rx?._id && (!code || (loaded && id === String(loaded._id)))) {
+        const r = await firstValueFrom(this.deps.order.reprintRows({ _id_prescription: id }));
+        const rows = r?.status === 200 && Array.isArray(r.data) ? r.data.filter((x: any) => x?._id_prescription) : [];
+        if (rows.length > 0) rx = rxFromPackageRows(id, rows, code || id);
+      }
       if (!rx?._id) {
         this.clearReprint();
         this.deps.toast.error(`ไม่พบใบสั่งยา ${code || id}`);

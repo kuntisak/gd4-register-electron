@@ -9,6 +9,7 @@ export interface BasketChangeDeps {
     scanGuideSheet(itemidentify: string, computerName: string): Observable<any>;
     findBasket(code: string): Observable<any>;
     reprintRows(filter: Record<string, string>): Observable<any>;
+    basketRows(rfid: string): Observable<any>;
     changeBasket(rx: any, basket: Basket): Observable<any>;
   };
   toast: { success(m: string): void; error(m: string): void };
@@ -88,18 +89,23 @@ export class BasketChangeController {
     }
   }
 
-  /** Guide-sheet barcode first; otherwise treat the code as a prescription number. */
+  /** Guide-sheet barcode first (this zone's rows); otherwise by id (any zone) or by prescription number. */
   private async find(code: string): Promise<any | null> {
     const res = await firstValueFrom(this.deps.order.scanGuideSheet(code, this.deps.computerName()));
     const rx = res?.status === 200 ? res.data?.[0] : null;
     if (rx?._id) return rx;
-    const r = await firstValueFrom(this.deps.order.reprintRows({ prescriptionno: code }));
+    // itemidentify only answers for prescriptions that have rows in THIS computer's zone. A guide-sheet
+    // barcode (24-hex id) of a prescription held only by another zone's rows is looked up by id instead.
+    const byId = /^[0-9a-f]{24}$/i.test(code);
+    const r = await firstValueFrom(this.deps.order.reprintRows(byId ? { _id_prescription: code } : { prescriptionno: code }));
     const rows: any[] = r?.status === 200 && Array.isArray(r.data) ? r.data.filter((x: any) => x?._id_prescription) : [];
     if (rows.length === 0) return null;
     const id = String(rows[0]._id_prescription);
     const mine = rows.filter(x => String(x._id_prescription) === id);
     if (mine.length !== rows.length) throw new Error(`เลข ${code} ตรงกับหลายใบสั่งยา กรุณาสแกนใบนำทางแทน`);
-    return { _id: id, prescriptionno: mine[0].prescriptionno ?? code, packagemaster: mine };
+    // The rows carry the patient fields, so the screen can show HN / name when found by number.
+    const { hn, vn, patientname } = mine[0];
+    return { _id: id, prescriptionno: mine[0].prescriptionno ?? code, hn, vn, patientname, packagemaster: mine };
   }
 
   async scanBasket(raw: string): Promise<void> {
@@ -114,11 +120,15 @@ export class BasketChangeController {
         return;
       }
       const basket: Basket = { rfid: found.rfid, no: Number(found.no) };
-      if (this.rows().every(p => String(p?.basketid) === basket.rfid)) {
+      if (!Number.isFinite(basket.no)) {
+        this.deps.toast.error(`ข้อมูลตะกร้า ${code} ไม่ถูกต้อง (ไม่มีเลขตะกร้า)`);
+        return;
+      }
+      if (this.rows().every(p => String(p?.basketid).toLowerCase() === basket.rfid.toLowerCase())) {
         this.deps.toast.error(`ตะกร้า ${basket.no} เป็นตะกร้าเดิมของใบสั่งยานี้ กรุณาสแกนตะกร้าใบอื่น`);
         return;
       }
-      const used = await firstValueFrom(this.deps.order.reprintRows({ basketid: basket.rfid }));
+      const used = await firstValueFrom(this.deps.order.basketRows(basket.rfid));
       if (used?.status !== 200 || !Array.isArray(used.data)) throw new Error('ตรวจสอบตะกร้าไม่สำเร็จ');
       const other = used.data.find((r: any) =>
         r?._id_prescription && String(r._id_prescription) !== String(this.rx._id) && !r.medtransferdatetime);

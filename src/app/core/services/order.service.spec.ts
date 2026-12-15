@@ -116,6 +116,59 @@ describe('OrderService register calls', () => {
     req.flush({ status: 200, data: [] });
   });
 
+  it('getDevices posts only the filter to /device/all', () => {
+    svc.getDevices({ computerName: 'GD4-OREG-06' }).subscribe();
+    const req = http.expectOne(`${BASE}/device/all`);
+    expect(req.request.body).toEqual({ computerName: 'GD4-OREG-06' });
+    req.flush({ status: 200, data: [] });
+  });
+
+  describe('getZoneDevices', () => {
+    const mine = { deviceName: 'LED-X3', orderzone: 10, computerName: 'PC1' };
+    const zone = [mine, { deviceName: 'R1', orderzone: 10, computerName: 'PC2' }];
+
+    it('looks up the computer, then every device of its zone (read only)', () => {
+      let out: any;
+      svc.getZoneDevices('PC1').subscribe(r => (out = r));
+      http.expectOne(r => r.url === `${BASE}/device/all` && r.body.computerName === 'PC1').flush({ status: 200, data: [mine] });
+      const z = http.expectOne(r => r.url === `${BASE}/device/all` && r.body.orderzone === 10);
+      expect(z.request.body).toEqual({ orderzone: 10 });
+      z.flush({ status: 200, data: zone });
+      expect(out).toEqual(zone);
+    });
+
+    it('no devices for the computer -> [] and no zone request', () => {
+      let out: any;
+      svc.getZoneDevices('PC9').subscribe(r => (out = r));
+      http.expectOne(`${BASE}/device/all`).flush({ status: 200, data: [] });
+      http.verify();
+      expect(out).toEqual([]);
+    });
+
+    it('zone lookup failing falls back to the computer own devices', () => {
+      let out: any;
+      svc.getZoneDevices('PC1').subscribe(r => (out = r));
+      http.expectOne(r => r.body.computerName === 'PC1').flush({ status: 200, data: [mine] });
+      http.expectOne(r => r.body.orderzone === 10).error(new ProgressEvent('error'));
+      expect(out).toEqual([mine]);
+    });
+
+    it('zone lookup answering a fault status (not an HTTP error) also falls back to the own devices', () => {
+      let out: any;
+      svc.getZoneDevices('PC1').subscribe(r => (out = r));
+      http.expectOne(r => r.body.computerName === 'PC1').flush({ status: 200, data: [mine] });
+      http.expectOne(r => r.body.orderzone === 10).flush({ status: 400, data: {} });
+      expect(out).toEqual([mine]);
+    });
+  });
+
+  it('basketRows posts only the rfid to basketrfidv2 (read-only lookup, any day)', () => {
+    svc.basketRows('R9').subscribe();
+    const req = http.expectOne(`${BASE}/packagemaster/order/basketrfidv2`);
+    expect(req.request.body).toEqual({ rfid: 'R9' });
+    req.flush({ status: 200, data: ['ไม่พบข้อมูล'] });
+  });
+
   describe('changeBasket', () => {
     const URL = `${BASE}/packagemaster/updatepackagemaster/update`;
 

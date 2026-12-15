@@ -87,3 +87,17 @@ describe('HistoryLog', () => {
     expect(h.all().map(e => e.prescriptionNo)).toEqual(['EDGE_IN']);
   });
 });
+
+describe('HistoryLog read failure', () => {
+  beforeEach(() => vi.spyOn(console, 'warn').mockImplementation(() => {}));
+  afterEach(() => vi.restoreAllMocks());
+
+  it('does not overwrite the saved history with this session\'s entries while it cannot be read', async () => {
+    const { db, store } = makeDb([{ at: daysAgo(1), prescriptionNo: 'OLD', action: 'guide' }], { failRead: true });
+    const h = new HistoryLog(db, () => NOW);
+    h.add({ prescriptionNo: 'NEW', action: 'guide' });
+    await h.idle();
+    expect(db.writedataOrThrow).not.toHaveBeenCalled();
+    expect(store.data[0].prescriptionNo).toBe('OLD');
+  });
+});

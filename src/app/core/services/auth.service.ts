@@ -31,24 +31,15 @@ export class AuthService {
   }
   getUser() {
     const user = sessionStorage.getItem('user');
-    return user ? JSON.parse(user) : null;
-  }
-  logoff() {
-    sessionStorage.clear()
-  }
-  getDevice(computerName: any) {
-    const url = `${this.baseUrl}/order/device/all`;
-    const body = {
-      computerName: computerName
-    };
-    const res: any = this.http.post(url, body).toPromise()
-    if (res.status == 200) {
-      sessionStorage.setItem('device', JSON.stringify(res.data));
-      return res.data
+    if (!user) return null;
+    try {
+      return JSON.parse(user);
+    } catch {
+      return null; // corrupted entry = not signed in
     }
   }
-  getDeviceName() {
-    return sessionStorage.getItem('device')
+  logoff() {
+    sessionStorage.removeItem('user');
   }
 
 }

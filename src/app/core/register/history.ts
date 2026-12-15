@@ -33,6 +33,8 @@ export class HistoryLog {
               private now: () => Date = () => new Date()) {}
 
   private loadP: Promise<void> | null = null;
+  /** The saved file could not be read: do not overwrite it with this session's entries alone. */
+  private loadFailed = false;
 
   /** Reads the saved file once (later calls share it). */
   load(): Promise<void> {
@@ -55,8 +57,11 @@ export class HistoryLog {
       }
       this.entries = [...loaded, ...this.entries]; // keep what was added before the load finished
       this.prune();
+      this.loadFailed = false;
     } catch (e) {
       console.warn('HistoryLog: cannot read history, using memory only', e);
+      this.loadFailed = true;
+      this.loadP = null; // the next add() tries to read it again
     }
   }
 
@@ -90,6 +95,7 @@ export class HistoryLog {
   }
 
   private async save(): Promise<void> {
+    if (this.loadFailed) return; // keeps the older days in the file; they are written once it can be read
     try {
       this.prune();
       await this.db.writedataOrThrow(HISTORY_FILE, this.entries);

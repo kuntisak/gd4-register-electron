@@ -1,54 +1,230 @@
-<div class="bm">
-  <h2>Basket Management</h2>
-  <ol class="steps">
-    <li [class.active]="c.step === 'scan-rx'" [class.done]="c.step !== 'scan-rx'">1. สแกนใบสั่งยา</li>
-    <li [class.active]="c.step === 'scan-basket'" [class.done]="c.step === 'confirm'">2. สแกนตะกร้าใหม่</li>
-    <li [class.active]="c.step === 'confirm'">3. ยืนยัน</li>
-  </ol>
+<div class="bm-page">
+  <div class="bm-container">
+    <!-- Header + Stepper -->
+    <header class="bm-header">
+      <div class="title-block">
+        <div class="title-icon">
+          <i class="fas fa-shopping-basket" aria-hidden="true"></i>
+        </div>
+        <div>
+          <h2>Basket Management</h2>
+          <p>เปลี่ยนตะกร้าสำหรับใบสั่งยาในระบบ</p>
+        </div>
+      </div>
 
-  <section class="fields">
-    <label>
-      ใบนำทาง / เลขที่ใบสั่งยา
-      <input #rxInput type="text" [(ngModel)]="rxCode" (keyup.enter)="submitRx()"
-             [disabled]="c.busy || c.step !== 'scan-rx'" placeholder="สแกนบาร์โค้ดใบนำทาง" />
-    </label>
-    <label>
-      ตะกร้าใหม่
-      <input #basketInput type="text" [(ngModel)]="basketCode" (keyup.enter)="submitBasket()"
-             [disabled]="c.busy || c.step !== 'scan-basket'" placeholder="RFID / เลขตะกร้า" />
-    </label>
-  </section>
+      <ol class="steps" aria-label="ขั้นตอนการเปลี่ยนตะกร้า">
+        <li [class.active]="c.step === 'scan-rx'" [class.done]="c.step !== 'scan-rx'">
+          <span class="step-num">
+            @if (c.step !== 'scan-rx') { <i class="fas fa-check" aria-hidden="true"></i> } @else { 1 }
+          </span>
+          <span class="step-text">สแกนใบสั่งยา</span>
+        </li>
+        <li class="step-line" [class.done]="c.step !== 'scan-rx'" aria-hidden="true"></li>
+        <li [class.active]="c.step === 'scan-basket'" [class.done]="c.step === 'confirm'">
+          <span class="step-num">
+            @if (c.step === 'confirm') { <i class="fas fa-check" aria-hidden="true"></i> } @else { 2 }
+          </span>
+          <span class="step-text">สแกนตะกร้าใหม่</span>
+        </li>
+        <li class="step-line" [class.done]="c.step === 'confirm'" aria-hidden="true"></li>
+        <li [class.active]="c.step === 'confirm'">
+          <span class="step-num">3</span>
+          <span class="step-text">ยืนยัน</span>
+        </li>
+      </ol>
+    </header>
 
-  @if (c.rx; as rx) {
-    <section class="info">
-      <div><span>เลขที่ใบสั่งยา</span><b>{{ rx.prescriptionno }}</b></div>
-      <div><span>HN</span><b>{{ rx.hn ?? '-' }}</b></div>
-      <div><span>ชื่อผู้ป่วย</span><b>{{ rx.patientname ?? '-' }}</b></div>
-      <div><span>ตะกร้าปัจจุบัน</span><b>{{ c.currentBasketText() }}</b></div>
-      <div><span>ตะกร้าใหม่</span><b>{{ c.newBasket?.no ?? '-' }}</b></div>
+    <!-- Top Row: Scan Controls + Prescription Summary & Basket Transfer -->
+    <section class="top-grid">
+      <!-- Scan Inputs & Actions -->
+      <div class="panel scan-panel">
+        <div class="fields">
+          <label class="scan-field" [class.active]="c.step === 'scan-rx' && !c.busy">
+            <span class="field-label">1. ใบนำทาง / เลขที่ใบสั่งยา</span>
+            <div class="field-input">
+              <i class="fas fa-barcode" aria-hidden="true"></i>
+              <input #rxInput type="text" [(ngModel)]="rxCode" (keyup.enter)="submitRx()"
+                     [disabled]="c.busy || c.step !== 'scan-rx'" placeholder="สแกนบาร์โค้ดใบนำทาง" />
+            </div>
+          </label>
+
+          <label class="scan-field" [class.active]="c.step === 'scan-basket' && !c.busy">
+            <span class="field-label">2. ตะกร้าใหม่</span>
+            <div class="field-input">
+              <i class="fas fa-shopping-basket" aria-hidden="true"></i>
+              <input #basketInput type="text" [(ngModel)]="basketCode" (keyup.enter)="submitBasket()"
+                     [disabled]="c.busy || c.step !== 'scan-basket'" placeholder="สแกน RFID / เลขตะกร้าใหม่" />
+            </div>
+          </label>
+        </div>
+
+        <div class="buttons">
+          <button type="button" class="btn primary" (click)="confirm()" [disabled]="c.step !== 'confirm' || c.busy">
+            <i class="fas fa-right-left" aria-hidden="true"></i>
+            <span>{{ c.busy && c.step === 'confirm' ? 'กำลังบันทึก...' : 'เปลี่ยนตะกร้า' }}</span>
+          </button>
+
+          @if (c.step === 'confirm') {
+            <button type="button" class="btn secondary" (click)="backToBasket()" [disabled]="c.busy">
+              <i class="fas fa-rotate-left" aria-hidden="true"></i>
+              <span>เลือกตะกร้าใหม่</span>
+            </button>
+          }
+
+          <button type="button" class="btn ghost" (click)="cancel()" [disabled]="c.busy || c.step === 'scan-rx'">
+            <i class="fas fa-xmark" aria-hidden="true"></i>
+            <span>ยกเลิก</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Prescription Summary & Basket Transfer -->
+      <div class="panel summary-panel" [class.has-rx]="!!c.rx">
+        <div class="rx-details">
+          @if (c.rx; as rx) {
+            <div class="rx-top">
+              <span class="rx-badge">
+                <i class="fas fa-prescription" aria-hidden="true"></i>
+                {{ rx.prescriptionno }}
+              </span>
+              <span class="hn-badge">HN: <strong>{{ rx.hn ?? '-' }}</strong></span>
+              @if (rx.vn) {
+                <span class="hn-badge">VN: <strong>{{ rx.vn }}</strong></span>
+              }
+            </div>
+            <h3 class="patient-name" [title]="rx.patientname">{{ rx.patientname ?? '-' }}</h3>
+          } @else {
+            <div class="rx-placeholder">
+              <span class="rx-badge muted">
+                <i class="fas fa-prescription" aria-hidden="true"></i>
+                ยังไม่เลือกใบสั่งยา
+              </span>
+              <span class="placeholder-text">สแกนใบนำทางเพื่อแสดงข้อมูลผู้ป่วยและรายการยา</span>
+            </div>
+          }
+        </div>
+
+        <div class="basket-transfer">
+          <div class="basket-box current" [class.assigned]="!!c.rx">
+            <span class="box-label">ตะกร้าปัจจุบัน</span>
+            <strong class="box-value">{{ c.rx ? c.currentBasketText() : '-' }}</strong>
+          </div>
+
+          <div class="transfer-arrow" [class.ready]="!!c.newBasket">
+            <i class="fas fa-arrow-right" aria-hidden="true"></i>
+          </div>
+
+          <div class="basket-box next" [class.assigned]="!!c.newBasket">
+            <span class="box-label">ตะกร้าใหม่</span>
+            <strong class="box-value">{{ c.newBasket?.no ?? 'รอสแกน' }}</strong>
+          </div>
+        </div>
+      </div>
     </section>
-    <table>
-      <thead><tr><th>#</th><th>รหัสยา</th><th>ชื่อยา</th><th>จำนวน</th><th>ตะกร้าปัจจุบัน</th><th>ตะกร้าใหม่</th></tr></thead>
-      <tbody>
-        @for (r of c.rows(); track r._id; let i = $index) {
-          <tr>
-            <td>{{ i + 1 }}</td><td>{{ r.orderitemcode }}</td><td>{{ r.orderitemname }}</td><td>{{ r.orderqty }}</td>
-            <td>{{ r.basketno ?? '-' }}</td><td>{{ c.newBasket?.no ?? '-' }}</td>
-          </tr>
-        }
-      </tbody>
-    </table>
-  } @else {
-    <p class="hint">สแกนใบนำทางของใบสั่งยาที่ต้องการเปลี่ยนตะกร้า</p>
-  }
 
-  <section class="buttons">
-    <button type="button" class="btn primary" (click)="confirm()" [disabled]="c.step !== 'confirm' || c.busy">
-      {{ c.busy && c.step === 'confirm' ? 'กำลังบันทึก...' : 'เปลี่ยนตะกร้า' }}
-    </button>
-    @if (c.step === 'confirm') {
-      <button type="button" class="btn" (click)="c.backToBasket()" [disabled]="c.busy">เลือกตะกร้าใหม่</button>
-    }
-    <button type="button" class="btn" (click)="cancel()" [disabled]="c.busy || c.step === 'scan-rx'">ยกเลิก</button>
-  </section>
+    <!-- Main Full-Height Content: Medication Table + Today's Basket Changes -->
+    <section class="main-grid">
+      <!-- Left: Medication Table -->
+      <div class="table-card">
+        <div class="table-card-header">
+          <div class="table-title">
+            <i class="fas fa-pills" aria-hidden="true"></i>
+            <h3>รายการยาในใบสั่งยา</h3>
+            <span class="count-pill">{{ c.rows().length }} รายการ</span>
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th class="col-idx">#</th>
+                <th class="col-code">รหัสยา</th>
+                <th class="col-name">ชื่อยา</th>
+                <th class="col-qty">จำนวน</th>
+                <th class="col-basket">ตะกร้าปัจจุบัน</th>
+                <th class="col-basket">ตะกร้าใหม่</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of c.rows(); track r._id; let i = $index) {
+                <tr>
+                  <td class="col-idx">{{ i + 1 }}</td>
+                  <td class="col-code"><span class="code-text">{{ r.orderitemcode }}</span></td>
+                  <td class="col-name" [title]="r.orderitemname">{{ r.orderitemname }}</td>
+                  <td class="col-qty"><strong>{{ r.orderqty }}</strong></td>
+                  <td class="col-basket">
+                    <span class="basket-pill current">{{ r.basketno ?? '-' }}</span>
+                  </td>
+                  <td class="col-basket">
+                    <span class="basket-pill next" [class.assigned]="!!c.newBasket?.no">
+                      {{ c.newBasket?.no ?? '-' }}
+                    </span>
+                  </td>
+                </tr>
+              } @empty {
+                <tr class="empty-row">
+                  <td colspan="6">
+                    <div class="table-empty">
+                      <i class="fas fa-barcode" aria-hidden="true"></i>
+                      <strong>{{ c.rx ? 'ไม่มีรายการยาในใบสั่งยานี้' : 'สแกนใบนำทางเพื่อแสดงรายการยา' }}</strong>
+                      @if (!c.rx) {
+                        <span>รองรับการสแกนบาร์โค้ดใบนำทาง หรือกรอกเลขที่ใบสั่งยาแล้วกด Enter</span>
+                      }
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Right: Today's Basket Changes History -->
+      <div class="table-card history-card">
+        <div class="table-card-header">
+          <div class="table-title">
+            <i class="fas fa-clock-rotate-left" aria-hidden="true"></i>
+            <h3>ประวัติเปลี่ยนตะกร้าวันนี้</h3>
+            <span class="count-pill">{{ recentChanges.length }}</span>
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th class="col-time">เวลา</th>
+                <th>เลขที่ใบสั่งยา</th>
+                <th class="col-basket-sm">ตะกร้าใหม่</th>
+                <th class="col-user">ผู้ใช้</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (h of recentChanges; track $index) {
+                <tr>
+                  <td class="col-time">{{ h.at | date:'HH:mm:ss' }}</td>
+                  <td class="col-rx">{{ h.prescriptionNo }}</td>
+                  <td class="col-basket-sm">
+                    <span class="basket-pill next assigned">{{ h.basketNo ?? '-' }}</span>
+                  </td>
+                  <td class="col-user">{{ h.userID ?? '-' }}</td>
+                </tr>
+              } @empty {
+                <tr class="empty-row">
+                  <td colspan="4">
+                    <div class="table-empty">
+                      <i class="fas fa-history" aria-hidden="true"></i>
+                      <strong>ยังไม่มีรายการเปลี่ยนตะกร้าวันนี้</strong>
+                      <span>รายการที่เปลี่ยนตะกร้าสำเร็จจะแสดงที่นี่อัตโนมัติ</span>
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
 </div>

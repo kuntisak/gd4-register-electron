@@ -1,17 +1,18 @@
 import { Component, ElementRef, HostListener, OnInit, ViewChild, inject } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { OrderService } from '../../core/services/order.service';
 import { ToastService } from '../../core/services/toast.service';
 import { SettingsService } from '../../core/services/settings.service';
 import { BasketChangeController } from '../../core/register/basket-change';
-import { HistoryService } from '../../core/register/history';
+import { HistoryEntry, HistoryService } from '../../core/register/history';
 import { AuthService } from '../../core/services/auth.service';
 import { createScanBuffer } from '../../core/register/scan-buffer';
 
 @Component({
   selector: 'app-basket-management',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, DatePipe],
   templateUrl: './basket-management.component.html',
   styleUrl: './basket-management.component.scss'
 })
@@ -38,7 +39,13 @@ export class BasketManagementComponent implements OnInit {
   private scanner = createScanBuffer(code => void this.after(this.c.onScan(code)));
 
   ngOnInit(): void {
+    void this.history.ready();
     this.focus();
+  }
+
+  /** Today's basket changes on this machine (newest first). */
+  get recentChanges(): HistoryEntry[] {
+    return this.history.today().filter(h => h.action === 'basket');
   }
 
   /** Scanner input anywhere on the page (not inside a text field). */
@@ -62,6 +69,12 @@ export class BasketManagementComponent implements OnInit {
     this.focus();
   }
 
+  backToBasket(): void {
+    this.c.backToBasket();
+    this.basketCode = '';
+    this.focus();
+  }
+
   cancel(): void {
     this.c.cancel();
     this.clear();
@@ -77,6 +90,9 @@ export class BasketManagementComponent implements OnInit {
     await p;
     if (this.c.rx && !this.rxCode) this.rxCode = String(this.c.rx.prescriptionno ?? this.c.rx._id);
     if (this.c.newBasket) this.basketCode = String(this.c.newBasket.no);
+    // A lookup that did not advance leaves its text in the input; the next scan would be appended to it.
+    if (this.c.step === 'scan-rx' && !this.c.rx) this.rxCode = '';
+    if (this.c.step === 'scan-basket' && !this.c.newBasket) this.basketCode = '';
     this.focus();
   }
 

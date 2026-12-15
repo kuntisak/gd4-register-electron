@@ -3,6 +3,7 @@ import { bootstrapApplication } from '@angular/platform-browser';
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { importProvidersFrom } from '@angular/core';
 import { provideRouter, withHashLocation } from '@angular/router';
+import { authGuard } from './app/core/guards/auth.guard';
 
 import { AppComponent } from './app/app.component';
 import { APP_CONFIG } from './environments/environment';
@@ -37,10 +38,12 @@ bootstrapApplication(AppComponent, {
       { path: 'login', component: LoginComponent },
       {
         path: 'register',
+        canActivate: [authGuard],
         loadComponent: () => import('./app/pages/register/register.component').then(m => m.RegisterComponent)
       },
       {
         path: 'baskets',
+        canActivate: [authGuard],
         loadComponent: () => import('./app/pages/basket-management/basket-management.component').then(m => m.BasketManagementComponent)
       },
       {

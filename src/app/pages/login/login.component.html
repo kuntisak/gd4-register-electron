@@ -61,6 +61,9 @@
             <span>Staff Badge Recognized...</span>
         </div>
 
+        <!-- Login needs the server: a wrong Server URL must be fixable before signing in. -->
+        <a class="settings-link" routerLink="/settings">ตั้งค่าโปรแกรม</a>
+
         <div class="app-version" *ngIf="appVersion">
             v{{ appVersion }} <span *ngIf="buildDate">| Build: {{ buildDate }}</span>
         </div>

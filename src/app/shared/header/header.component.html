@@ -12,7 +12,7 @@
 </div>
 
 <header class="app-header" *ngIf="!isLoginPage">
-    <!-- Left Side: Brand & this computer -->
+    <!-- Left Side: Brand & Navigation -->
     <div class="header-left">
         <button type="button" class="brand" (click)="home()" title="Register Prescription">
             <img [src]="assetPath + '/logo.png'" alt="GD4">
@@ -20,30 +20,35 @@
             <img [src]="assetPath + '/logo6.png'" alt="">
         </button>
 
+        <nav class="header-nav" aria-label="Main navigation">
+            <a routerLink="/register" routerLinkActive="active">
+                <i class="fas fa-barcode" aria-hidden="true"></i>
+                <span>Register Prescription</span>
+            </a>
+            <a routerLink="/baskets" routerLinkActive="active">
+                <i class="fas fa-shopping-basket" aria-hidden="true"></i>
+                <span>Basket Management</span>
+            </a>
+        </nav>
+    </div>
+
+    <!-- Right Side: Device Badge, Clock, Status & Menu -->
+    <div class="header-actions">
         <div class="device-badge">
             <span class="icon">
-                <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"
+                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"
                     stroke-linecap="round" stroke-linejoin="round">
                     <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
                     <line x1="8" y1="21" x2="16" y2="21"></line>
                     <line x1="12" y1="17" x2="12" y2="21"></line>
                 </svg>
             </span>
-            <div class="badge-text">
+            <div class="badge-text" [title]="badgeTitle">
                 <span class="label">เครื่อง</span>
-                <strong class="value">{{ computerName }}</strong>
+                <strong class="value">@for (d of devices(); track d.name; let last = $last) {<span class="dev" [class.mine]="d.mine">{{ d.name }}</span>@if (!last) {<span class="sep"> · </span>}} @empty { {{ computerName }} }</strong>
             </div>
         </div>
-    </div>
 
-    <nav class="header-nav">
-        <a routerLink="/register" routerLinkActive="active">Register Prescription</a>
-        <a routerLink="/baskets" routerLinkActive="active">Basket Management</a>
-        <a routerLink="/settings" routerLinkActive="active" class="gear" title="Settings" aria-label="Settings">&#9881;</a>
-    </nav>
-
-    <!-- Right Side: Clock, Status & Menu -->
-    <div class="header-actions">
         <div class="header-clock">
             <strong class="time">{{ now | date:'HH:mm' }}</strong>
             <span class="date">{{ dateText }}</span>
@@ -72,7 +77,8 @@
                 <span class="status-text">{{ isNetworkConnected ? 'Online' : 'Offline' }}</span>
             </div>
 
-            <div class="version-badge" *ngIf="appVersion">v{{ appVersion }}</div>
+            <button type="button" class="version-badge" *ngIf="appVersion" (click)="checkUpdate()"
+                title="คลิกเพื่อตรวจสอบอัปเดต">v{{ appVersion }}</button>
         </div>
 
         <!-- User & Submenu -->
@@ -99,6 +105,14 @@
                         </path>
                     </svg>
                     Settings
+                </div>
+                <div class="menu-item" (click)="checkUpdate(); toggleSubmenu()">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 12a9 9 0 1 1-3-6.7"></path>
+                        <polyline points="21 3 21 9 15 9"></polyline>
+                    </svg>
+                    ตรวจสอบอัปเดต<span *ngIf="appVersion" class="menu-version">v{{ appVersion }}</span>
                 </div>
                 <div class="menu-item logout" (click)="logout(); toggleSubmenu()">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"

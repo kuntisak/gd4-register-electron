@@ -5,6 +5,7 @@ import { PrintService } from '../../core/services/print.service';
 import { RegisterQueueService } from '../../core/services/register-queue.service';
 import { ToastService } from '../../core/services/toast.service';
 import { AuthService } from '../../core/services/auth.service';
+import { UpdateService } from '../../core/services/update.service';
 import { ElectronService } from '../../core/services/electron/electron.service';
 import { SettingsService } from '../../core/services/settings.service';
 import { RegisterController } from '../../core/register/register-flow';
@@ -28,6 +29,9 @@ export class RegisterComponent implements OnInit, OnDestroy {
   private electron = inject(ElectronService);
   private settings = inject(SettingsService);
   private history = inject(HistoryService);
+  private updates = inject(UpdateService);
+  /** An update must not close the program while a prescription is half-way through pairing/closing. */
+  private readonly busyCheck = () => this.c.busy || this.c.closing || (!!this.c.flow.rx && this.c.flow.step === 'scan-basket');
 
   @ViewChild('guideInput') guideInput?: ElementRef<HTMLInputElement>;
   @ViewChild('basketInput') basketInput?: ElementRef<HTMLInputElement>;
@@ -67,6 +71,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.queue.start();
+    this.updates.setBusyCheck(this.busyCheck);
     this.tick = setInterval(() => this.updateElapsed(), 1000);
     if (this.electron.isElectron) {
       this.electron.ipcRenderer.invoke('app:get-version').then(v => (this.version = v)).catch(() => {});
@@ -76,6 +81,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     if (this.tick) clearInterval(this.tick);
+    this.updates.clearBusyCheck(this.busyCheck);
   }
 
   /** Scanner input anywhere on the page (not inside a text field). */
@@ -106,6 +112,15 @@ export class RegisterComponent implements OnInit, OnDestroy {
     }
   }
 
+  clear(): void {
+    this.c.clear();
+    this.guideCode = '';
+    this.basketCode = '';
+    this.loadedAt = 0;
+    this.elapsed = '00:00';
+    this.focusGuide();
+  }
+
   reprintGuide(): void {
     void this.c.reprintGuide();
   }
@@ -124,6 +139,11 @@ export class RegisterComponent implements OnInit, OnDestroy {
     this.queue.setAuto(!this.queue.autoOn());
   }
 
+  /** Shelf position, same text as the guide sheet's location: "LED-B1 | 304". */
+  position(row: any): string {
+    return [row?.shelfzone, row?.shelfname].filter(Boolean).join(' | ');
+  }
+
   isChecked(row: any): boolean {
     return this.c.checked.has(String(row._id));
   }
@@ -138,6 +158,9 @@ export class RegisterComponent implements OnInit, OnDestroy {
       this.basketCode = '';
     }
     if (f.basket) this.basketCode = String(f.basket.no);
+    // A lookup that did not advance leaves its text in the input; the next scan would be appended to it.
+    if (f.step === 'scan-guide' && !f.rx) this.guideCode = '';
+    if (f.step === 'scan-basket' && !f.basket) this.basketCode = '';
     if (f.step === 'scan-basket') setTimeout(() => this.basketInput?.nativeElement.focus());
     else if (f.step === 'scan-guide') this.focusGuide();
     this.updateElapsed();

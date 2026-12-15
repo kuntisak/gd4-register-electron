@@ -52,7 +52,7 @@ body {
   margin: 0;
   padding: 0;
   height: 100%;
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: 'NotoSansThai', sans-serif;
   overflow-y: hidden !important;
   background-color: var(--vm-bg);
   color: var(--vm-text);
@@ -61,10 +61,6 @@ body {
 @font-face {
   font-family: NotoSansThai;
   src: url(assets/fonts/NotoSansThai-VariableFont_wdth\,wght.ttf);
-}
-
-* {
-  font-family: NotoSansThai, sans-serif;
 }
 
 .no-scrollbar {
@@ -206,3 +202,25 @@ body {
 
 @import "@fortawesome/fontawesome-free/css/all.css";
 @import "mdb-angular-ui-kit/assets/scss/mdb.scss";
+
+// Enforce one consistent UI font across the entire app (after MDB overrides),
+// without touching FontAwesome icon elements.
+body,
+button,
+input,
+select,
+textarea,
+table,
+th,
+td,
+label,
+a,
+p,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: 'NotoSansThai', sans-serif;
+}

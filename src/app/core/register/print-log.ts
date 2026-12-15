@@ -3,7 +3,7 @@ import { JsondbService } from '../services/jsondb.service';
 export const PRINTLOG_FILE = 'register-printlog.json';
 const KEEP_DAYS = 2;
 
-interface DayLog { guides: string[]; stickers: number; }
+interface DayLog { guides: string[]; stickers: number; paired: number; }
 type LogData = Record<string, DayLog>;
 
 function dayKey(d: Date): string {
@@ -29,15 +29,21 @@ export class PrintLog {
       if (raw && typeof raw === 'object') {
         for (const [k, v] of Object.entries<any>(raw)) {
           if (/^\d{4}-\d{2}-\d{2}$/.test(k) && v && Array.isArray(v.guides)) {
-            clean[k] = { guides: v.guides.map(String), stickers: Number(v.stickers) || 0 };
+            clean[k] = {
+              guides: v.guides.map(String),
+              stickers: Number(v.stickers) || 0,
+              paired: Number(v.paired) || 0,
+            };
           }
         }
       }
       // keep what was recorded in memory before the load finished
       for (const [k, v] of Object.entries(this.data)) {
-        const c = (clean[k] ??= { guides: [], stickers: 0 });
+        const c = (clean[k] ??= { guides: [], stickers: 0, paired: 0 });
         c.guides = [...new Set([...c.guides, ...v.guides])];
-        c.stickers = Math.max(c.stickers, v.stickers);
+        // recorded in memory while the file was still loading: they come on top of what the file had
+        c.stickers += v.stickers;
+        c.paired += v.paired;
       }
       this.data = clean;
       this.prune();
@@ -55,7 +61,7 @@ export class PrintLog {
   }
 
   private today(): DayLog {
-    return (this.data[dayKey(this.now())] ??= { guides: [], stickers: 0 });
+    return (this.data[dayKey(this.now())] ??= { guides: [], stickers: 0, paired: 0 });
   }
 
   /** Ids printed today (a prescription is only on screen on its own day). */
@@ -69,6 +75,10 @@ export class PrintLog {
     return this.data[dayKey(this.now())]?.stickers ?? 0;
   }
 
+  pairedToday(): number {
+    return this.data[dayKey(this.now())]?.paired ?? 0;
+  }
+
   async markPrinted(id: string): Promise<void> {
     const t = this.today();
     if (!t.guides.includes(id)) t.guides.push(id);
@@ -80,12 +90,23 @@ export class PrintLog {
     await this.save();
   }
 
-  private async save(): Promise<void> {
-    try {
-      this.prune();
-      await this.db.writedataOrThrow(PRINTLOG_FILE, this.data);
-    } catch (e) {
-      console.warn('PrintLog: cannot write print log, kept in memory only', e);
-    }
+  async addPaired(n = 1): Promise<void> {
+    this.today().paired += n;
+    await this.save();
+  }
+
+  /** Writes one after another, so an older snapshot can never land after a newer one. */
+  private writing: Promise<void> = Promise.resolve();
+
+  private save(): Promise<void> {
+    this.writing = this.writing.then(async () => {
+      try {
+        this.prune();
+        await this.db.writedataOrThrow(PRINTLOG_FILE, this.data);
+      } catch (e) {
+        console.warn('PrintLog: cannot write print log, kept in memory only', e);
+      }
+    });
+    return this.writing;
   }
 }

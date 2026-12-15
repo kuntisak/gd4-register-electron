@@ -5,6 +5,7 @@ import { OrderService } from './order.service';
 import { PrintService } from './print.service';
 import { JsondbService } from './jsondb.service';
 import { SettingsService } from './settings.service';
+import { AuthService } from './auth.service';
 import { ElectronService } from './electron/electron.service';
 import { PRINTLOG_FILE } from '../register/print-log';
 
@@ -65,7 +66,7 @@ describe('RegisterQueueService', () => {
     expect(print.printGuideSheet.mock.calls[0][0]).toBe(rx);
     expect(order.getNextRegister).toHaveBeenCalledWith('PC1');
     expect(order.getRegisterCounts).toHaveBeenCalledWith('PC1');
-    expect(svc.counts()).toEqual({ waiting: 3, total: 9, stickers: 0 });
+    expect(svc.counts()).toEqual({ waiting: 3, total: 0, stickers: 0 });
     const day = Object.values<any>(files[PRINTLOG_FILE])[0];
     expect(day.guides).toEqual(['rx1']);
   });
@@ -121,6 +122,60 @@ describe('RegisterQueueService', () => {
     expect(print.printGuideSheet).toHaveBeenCalledTimes(2);
   });
 
+  it('a server fault answered over HTTP (status 400/500) is offline, not "0 waiting"', async () => {
+    make();
+    await svc.refresh();
+    expect(svc.counts().waiting).toBe(3);
+    order.getRegisterCounts = vi.fn(() => of({ status: 400, data: {} }));
+    await svc.refresh();
+    expect(svc.offline()).toBe(true);
+    expect(svc.counts().waiting).toBe(3);
+    order.getRegisterCounts = vi.fn(() => counts(3, 9));
+    order.getNextRegister = vi.fn(() => of({ status: 500, data: {} }));
+    await svc.refresh();
+    expect(svc.offline()).toBe(true);
+  });
+
+  it('a refresh() asked for during a poll runs right after it', async () => {
+    let release!: (v: any) => void;
+    let first = true;
+    order.getNextRegister = vi.fn(() => first
+      ? (first = false, new Observable((s: any) => { release = (v) => { s.next(v); s.complete(); }; }))
+      : empty);
+    make();
+    const p1 = svc.refresh();
+    await flush();
+    await svc.refresh(); // dropped before, now remembered
+    release({ status: 201, data: [] });
+    await p1; await flush();
+    expect(order.getNextRegister).toHaveBeenCalledTimes(2);
+  });
+
+  it('a repeatedly failing print backs off instead of printing on every poll', async () => {
+    print.printGuideSheet = vi.fn(async () => ({ success: false }));
+    make();
+    await svc.refresh(); await flush();          // failure 1
+    await svc.refresh(); await flush();          // retried at once
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(2);
+    await svc.refresh(); await flush();          // failure 2 just happened: cooling down
+    await svc.refresh(); await flush();
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(31_000);
+    await svc.refresh(); await flush();
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(3);
+  });
+
+  it('restart() after stop() (logged out) does not wake the queue', async () => {
+    order.getNextRegister = vi.fn(() => empty);
+    make();
+    svc.start(); await flush();
+    svc.stop();
+    order.getNextRegister.mockClear();
+    svc.restart(); await flush();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(order.getNextRegister).not.toHaveBeenCalled();
+  });
+
   it('(d) HTTP error -> offline, counters unchanged; recovers', async () => {
     order.getNextRegister = vi.fn(() => empty);
     make();
@@ -130,7 +185,7 @@ describe('RegisterQueueService', () => {
     order.getRegisterCounts = vi.fn(() => counts(99, 99));
     await svc.refresh();
     expect(svc.offline()).toBe(true);
-    expect(svc.counts()).toEqual({ waiting: 3, total: 9, stickers: 0 });
+    expect(svc.counts()).toEqual({ waiting: 3, total: 0, stickers: 0 });
     order.getNextRegister = vi.fn(() => empty);
     await svc.refresh();
     expect(svc.offline()).toBe(false);
@@ -331,6 +386,42 @@ describe('RegisterQueueService', () => {
     expect(svc.counts().stickers).toBe(5);
     expect(Object.keys(files[PRINTLOG_FILE])).toEqual([d(0)]);
     expect(files[PRINTLOG_FILE][d(0)].stickers).toBe(5);
+  });
+
+  it('addPaired increments total count for this machine today and persists', async () => {
+    const d = (n: number) => { const x = new Date(); x.setDate(x.getDate() - n); const p = (v: number) => String(v).padStart(2, '0'); return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}`; };
+    files[PRINTLOG_FILE] = { [d(0)]: { guides: ['rx1'], stickers: 0, paired: 4 } };
+    make();
+    await svc.refresh(); await flush();
+    expect(svc.counts().total).toBe(4);
+    svc.addPaired(); await flush();
+    expect(svc.counts().total).toBe(5);
+    expect(files[PRINTLOG_FILE][d(0)].paired).toBe(5);
+  });
+
+  it('counts total from API rows matching the logged-in user regisuserid (distinct prescriptions)', async () => {
+    const reprintRows = vi.fn(() => of({
+      status: 200,
+      data: [
+        { _id: 'p1', _id_prescription: 'rxA', regisuserid: 'u1' },
+        { _id: 'p2', _id_prescription: 'rxA', regisuserid: 'u1' },
+        { _id: 'p3', _id_prescription: 'rxB', regisuserid: 'u1' },
+      ],
+    }));
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: OrderService, useValue: { ...order, reprintRows } },
+        { provide: PrintService, useValue: print },
+        { provide: JsondbService, useValue: db },
+        { provide: AuthService, useValue: { getUser: () => ({ userID: 'u1', userName: 'Tester' }) } },
+        { provide: SettingsService, useValue: { settings: () => ({ pollSeconds: poll, autoReceive: false }), computerName: () => 'PC1' } },
+        { provide: ElectronService, useValue: { computerName: 'PC1' } },
+      ],
+    });
+    svc = TestBed.inject(RegisterQueueService);
+    await svc.refresh(); await flush();
+    expect(reprintRows).toHaveBeenCalledWith({ regisuserid: 'u1' });
+    expect(svc.counts().total).toBe(2);
   });
 });
 

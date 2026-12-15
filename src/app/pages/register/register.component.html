@@ -1,101 +1,327 @@
 <div class="register">
-  <section class="top">
-    <div class="scan-fields">
-      <label>
-        สแกนใบนำทาง
-        <input #guideInput type="text" [(ngModel)]="guideCode" (keyup.enter)="submitGuide()"
-               [disabled]="c.busy || c.closing || c.flow.step === 'ready-to-close' || !!c.pendingBasket" placeholder="บาร์โค้ดใบนำทาง" />
-      </label>
-      <label>
-        สแกนตะกร้า
-        <input #basketInput type="text" [(ngModel)]="basketCode" (keyup.enter)="submitBasket()"
-               [disabled]="c.busy || c.closing || c.flow.step !== 'scan-basket'" placeholder="RFID / เลขตะกร้า" />
-      </label>
-      @if (c.canRetrySave()) {
-        <button type="button" class="btn warn" (click)="retrySave()">บันทึกซ้ำ</button>
-      }
+  <!-- Action Toolbar -->
+  <section class="toolbar">
+    <div class="toolbar-group primary-actions">
+      <button type="button" class="btn auto" [class.on]="queue.autoOn()" (click)="toggleAuto()">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span>{{ queue.autoOn() ? 'กำลังรับ Auto (กดเพื่อหยุด)' : 'เริ่มรับ Auto' }}</span>
+      </button>
+
+      <button type="button" class="btn close-job" (click)="close()" [disabled]="!c.flow.canClose() || c.closing || c.busy">
+        <i class="fas fa-check-circle" aria-hidden="true"></i>
+        <span>{{ c.closing ? 'กำลังปิดงาน...' : 'ปิดงาน' }}</span>
+      </button>
+
+      <button type="button" class="btn history" (click)="openHistory()">
+        <i class="fas fa-clock-rotate-left" aria-hidden="true"></i>
+        <span>History</span>
+      </button>
+
+      <button type="button" class="btn clear-btn" (click)="clear()"
+              [disabled]="c.busy || c.closing || (!c.flow.rx && !guideCode && !basketCode)">
+        <i class="fas fa-eraser" aria-hidden="true"></i>
+        <span>ล้างข้อมูล</span>
+      </button>
     </div>
 
-    <div class="rx-info">
-      @if (c.flow.rx; as rx) {
-        <div><span>เลขที่ใบสั่งยา</span><b>{{ rx.prescriptionno }}</b></div>
-        <div><span>HN</span><b>{{ rx.hn }}</b></div>
-        <div><span>VN</span><b>{{ rx.vn }}</b></div>
-        <div><span>ชื่อผู้ป่วย</span><b>{{ rx.patientname }}</b></div>
-        <div><span>ตะกร้า</span><b>{{ c.flow.basket?.no ?? '-' }}</b></div>
-        <div><span>เวลา</span><b>{{ elapsed }}</b></div>
-      } @else {
-        <div class="hint">สแกนใบนำทางเพื่อเริ่ม</div>
-      }
-    </div>
+    <div class="toolbar-group reprint-actions">
+      <button type="button" class="btn reprint" (click)="reprintGuide()"
+              [disabled]="c.busy || c.closing || !c.flow.rx">
+        <i class="fas fa-print" aria-hidden="true"></i>
+        <span>Reprint ใบนำทาง</span>
+      </button>
 
-    <div class="counters">
-      @if (queue.offline()) { <div class="offline">ออฟไลน์</div> }
-      <div><span>จำนวนรอจัด</span><b>{{ queue.counts().waiting }}</b></div>
-      <div><span>งานทั้งหมด</span><b>{{ queue.counts().total }}</b></div>
-      <div><span>จำนวนสติ๊กเกอร์</span><b>{{ queue.counts().stickers }}</b></div>
-    </div>
-  </section>
-
-  <section class="tables">
-    <div class="table-box">
-      <h3>รายการยา รอ Register</h3>
-      <table>
-        <thead><tr><th>#</th><th>รหัสยา</th><th>ชื่อยา</th><th>จำนวน</th><th>หน่วย</th></tr></thead>
-        <tbody>
-          @for (r of c.leftRows(); track r._id; let i = $index) {
-            <tr><td>{{ i + 1 }}</td><td>{{ r.orderitemcode }}</td><td>{{ r.orderitemname }}</td><td>{{ r.orderqty }}</td><td>{{ r.orderunitdesc ?? r.orderunitcode }}</td></tr>
-          }
-        </tbody>
-      </table>
-    </div>
-    <div class="table-box">
-      <h3>รายการยา Register แล้ว</h3>
-      <table>
-        <thead><tr><th>เลือก</th><th>รหัสยา</th><th>ชื่อยา</th><th>จำนวน</th><th>ตะกร้า</th></tr></thead>
-        <tbody>
-          @for (r of c.rightRows(); track r._id) {
-            <tr>
-              <td><input type="checkbox" [checked]="isChecked(r)" (change)="c.toggle(r._id)" [attr.aria-label]="'เลือก ' + r.orderitemname" /></td>
-              <td>{{ r.orderitemcode }}</td><td>{{ r.orderitemname }}</td><td>{{ r.orderqty }}</td><td>{{ r.basketno }}</td>
-            </tr>
-          }
-        </tbody>
-      </table>
+      <button type="button" class="btn reprint-sticker" (click)="reprintSticker()"
+              [disabled]="c.busy || c.closing || c.checked.size === 0">
+        <i class="fas fa-tags" aria-hidden="true"></i>
+        <span>RePrint Sticker</span>
+        @if (c.checked.size > 0) {
+          <span class="btn-badge">{{ c.checked.size }}</span>
+        }
+      </button>
     </div>
   </section>
 
-  <section class="buttons">
-    <button type="button" class="btn" (click)="toggleAuto()">{{ queue.autoOn() ? 'หยุดรับ Auto' : 'เริ่มรับ Auto' }}</button>
-    <button type="button" class="btn" (click)="openHistory()">History</button>
-    <button type="button" class="btn primary" (click)="close()" [disabled]="!c.flow.canClose() || c.closing || c.busy">
-      {{ c.closing ? 'กำลังปิดงาน...' : 'ปิดงาน' }}
-    </button>
-    <button type="button" class="btn" (click)="c.selectAll()" [disabled]="c.rightRows().length === 0">Select All</button>
-    <button type="button" class="btn" (click)="c.selectNone()" [disabled]="c.rightRows().length === 0">UnSelect All</button>
-    <label class="rxno">เลขที่ใบสั่งยา
-      <input type="text" [(ngModel)]="c.rxNo" (keyup.enter)="reprintGuide()" [disabled]="c.busy || c.closing" placeholder="เลขที่ใบสั่งยา" />
-    </label>
-    <button type="button" class="btn" (click)="reprintGuide()" [disabled]="c.busy || c.closing || (!c.rxNo.trim() && !c.flow.rx)">Reprint ใบนำทาง</button>
-    <button type="button" class="btn" (click)="reprintSticker()" [disabled]="c.busy || c.closing || c.checked.size === 0">RePrint Sticker</button>
-  </section>
-
+  <!-- Reprint Confirmation Callout -->
   @if (c.pendingReprint; as p) {
-    <section class="confirm-reprint">
-      <span>พิมพ์ใบนำทางของ <b>{{ p.prescriptionno ?? p._id }}</b>@if (p.hn) { HN <b>{{ p.hn }}</b> } ?</span>
-      <button type="button" class="btn primary" (click)="c.confirmReprint()" [disabled]="c.busy">ยืนยัน</button>
-      <button type="button" class="btn" (click)="c.cancelReprint()" [disabled]="c.busy">ยกเลิก</button>
+    <section class="confirm-reprint" role="alert">
+      <div class="confirm-text">
+        <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
+        <span>
+          ยืนยันพิมพ์ใบนำทางของ <strong>{{ p.prescriptionno ?? p._id }}</strong>
+          @if (p.hn) { · HN <strong>{{ p.hn }}</strong> } ?
+        </span>
+      </div>
+      <div class="confirm-actions">
+        <button type="button" class="btn primary sm" (click)="c.confirmReprint()" [disabled]="c.busy">ยืนยันพิมพ์</button>
+        <button type="button" class="btn ghost sm" (click)="c.cancelReprint()" [disabled]="c.busy">ยกเลิก</button>
+      </div>
     </section>
   }
+
+  <!-- Top Dashboard: Scan / Patient Info / Queue Counters -->
+  <section class="top">
+    <!-- 1. Scan Inputs -->
+    <div class="panel scan-panel">
+      <div class="panel-head">
+        <span class="panel-title">
+          <i class="fas fa-barcode" aria-hidden="true"></i>
+          สแกนรับงาน
+        </span>
+        @if (c.flow.step === 'scan-guide') {
+          <span class="step-pill waiting">รอสแกนใบนำทาง</span>
+        } @else if (c.flow.step === 'scan-basket') {
+          <span class="step-pill basket">รอสแกนตะกร้า</span>
+        } @else if (c.flow.step === 'ready-to-close') {
+          <span class="step-pill ready">พร้อมปิดงาน</span>
+        }
+      </div>
+
+      <div class="scan-fields">
+        <label class="scan-field" [class.active]="c.flow.step === 'scan-guide' && !c.busy && !c.closing && !c.pendingBasket">
+          <span class="field-label">1. สแกนใบนำทาง</span>
+          <div class="field-input">
+            <i class="fas fa-file-lines" aria-hidden="true"></i>
+            <input #guideInput type="text" [(ngModel)]="guideCode" (keyup.enter)="submitGuide()"
+                   [disabled]="c.busy || c.closing || c.flow.step === 'ready-to-close' || !!c.pendingBasket"
+                   placeholder="บาร์โค้ดใบนำทาง / เลขที่ใบสั่งยา" />
+          </div>
+        </label>
+
+        <label class="scan-field" [class.active]="c.flow.step === 'scan-basket' && !c.busy && !c.closing">
+          <span class="field-label">2. สแกนตะกร้า</span>
+          <div class="field-input">
+            <i class="fas fa-shopping-basket" aria-hidden="true"></i>
+            <input #basketInput type="text" [(ngModel)]="basketCode" (keyup.enter)="submitBasket()"
+                   [disabled]="c.busy || c.closing || c.flow.step !== 'scan-basket'"
+                   placeholder="RFID / เลขตะกร้า" />
+          </div>
+        </label>
+
+        @if (c.canRetrySave()) {
+          <button type="button" class="btn warn retry-btn" (click)="retrySave()">
+            <i class="fas fa-rotate-right" aria-hidden="true"></i>
+            <span>บันทึกซ้ำ</span>
+          </button>
+        }
+      </div>
+    </div>
+
+    <!-- 2. Active Prescription / Patient Card -->
+    <div class="panel rx-panel" [class.has-rx]="!!c.flow.rx">
+      @if (c.flow.rx; as rx) {
+        <div class="rx-header">
+          <div class="rx-patient">
+            <span class="rx-badge">
+              <i class="fas fa-prescription" aria-hidden="true"></i>
+              {{ rx.prescriptionno }}
+            </span>
+            <h2 class="patient-name" [title]="rx.patientname">{{ rx.patientname || '-' }}</h2>
+          </div>
+          <div class="rx-badges">
+            <div class="basket-chip" [class.assigned]="!!c.flow.basket?.no">
+              <i class="fas fa-shopping-basket" aria-hidden="true"></i>
+              <span>{{ c.flow.basket?.no ?? 'ยังไม่ระบุ' }}</span>
+            </div>
+            <div class="elapsed-chip" title="เวลาที่ใช้">
+              <i class="far fa-clock" aria-hidden="true"></i>
+              <span>{{ elapsed }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="rx-meta">
+          <div class="meta-item">
+            <span class="meta-label">HN</span>
+            <strong class="meta-value">{{ rx.hn || '-' }}</strong>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">VN</span>
+            <strong class="meta-value">{{ rx.vn || '-' }}</strong>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">รายการยา / Pack</span>
+            <strong class="meta-value">{{ c.leftRows().length }} รายการ · {{ c.rightRows().length }} Pack</strong>
+          </div>
+        </div>
+      } @else {
+        <div class="rx-empty">
+          <div class="empty-icon">
+            <i class="fas fa-qrcode" aria-hidden="true"></i>
+          </div>
+          <div class="empty-copy">
+            <strong>พร้อมรับใบสั่งยา</strong>
+            <span>สแกนบาร์โค้ดใบนำทางเพื่อแสดงข้อมูลผู้ป่วยและรายการยา</span>
+          </div>
+        </div>
+      }
+    </div>
+
+    <!-- 3. Queue Counters -->
+    <div class="panel counters-panel">
+      @if (queue.offline()) {
+        <div class="offline-banner">
+          <i class="fas fa-wifi" aria-hidden="true"></i>
+          <span>ออฟไลน์ — ไม่สามารถเชื่อมต่อคิว</span>
+        </div>
+      }
+      <div class="counters-grid">
+        <div class="stat-tile waiting" [class.has-items]="queue.counts().waiting > 0">
+          <span class="stat-label">รอ Register</span>
+          <strong class="stat-value">{{ queue.counts().waiting }}</strong>
+        </div>
+        <div class="stat-tile total">
+          <span class="stat-label">งานทั้งหมด</span>
+          <strong class="stat-value">{{ queue.counts().total }}</strong>
+        </div>
+        <div class="stat-tile stickers">
+          <span class="stat-label">สติ๊กเกอร์</span>
+          <strong class="stat-value">{{ queue.counts().stickers }}</strong>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Data Tables -->
+  <section class="tables">
+    <!-- Left Table: rx_opd (Unsplit) -->
+    <div class="table-card pending">
+      <div class="table-card-header">
+        <div class="table-title">
+          <span class="title-dot" aria-hidden="true"></span>
+          <h3>รายการยา rx_opd (ยังไม่แตก Pack)</h3>
+          <span class="count-pill">{{ c.leftRows().length }}</span>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th class="col-seq">#</th>
+              <th class="col-code">รหัสยา</th>
+              <th class="col-name">ชื่อยา</th>
+              <th class="col-qty">จำนวน</th>
+              <th class="col-unit">หน่วย</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of c.leftRows(); track r._id ?? r.itemkeyid ?? $index; let i = $index) {
+              @let st = c.packStatus(r);
+              <tr [class.row-warn]="st !== 'ok'">
+                <td class="col-seq">
+                  <span class="seq-num">{{ r.seq ?? (i + 1) }}</span>
+                  @if (st === 'ok') {
+                    <i class="fas fa-circle-check pack-ok" title="แตก Pack ตรงจำนวน" aria-hidden="true"></i>
+                  } @else if (st === 'mismatch') {
+                    <i class="fas fa-triangle-exclamation pack-warn" title="จำนวน Pack ไม่ตรงกับ rx_opd" aria-hidden="true"></i>
+                  } @else {
+                    <i class="fas fa-circle-xmark pack-miss" title="ยังไม่ถูกแตก Pack" aria-hidden="true"></i>
+                  }
+                </td>
+                <td class="col-code"><span class="code-text">{{ r.orderitemcode }}</span></td>
+                <td class="col-name" [title]="r.orderitemname">{{ r.orderitemname }}</td>
+                <td class="col-qty"><strong>{{ r.orderqty }}</strong></td>
+                <td class="col-unit">{{ r.orderunitdesc ?? r.orderunitcode }}</td>
+              </tr>
+            } @empty {
+              <tr class="empty-row">
+                <td colspan="5">
+                  <div class="table-empty">
+                    <i class="fas fa-inbox" aria-hidden="true"></i>
+                    <span>ไม่มีรายการยาจาก rx_opd</span>
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Right Table: packagemaster (Split Packs) -->
+    <div class="table-card registered">
+      <div class="table-card-header">
+        <div class="table-title">
+          <span class="title-dot" aria-hidden="true"></span>
+          <h3>รายการยา packagemaster (แตก Pack แล้ว)</h3>
+          <span class="count-pill">{{ c.rightRows().length }}</span>
+          @if (c.checked.size > 0) {
+            <span class="selected-pill">เลือกแล้ว {{ c.checked.size }}</span>
+          }
+        </div>
+
+        <div class="table-actions">
+          <button type="button" class="btn-chip select-all" (click)="c.selectAll()" [disabled]="c.rightRows().length === 0">
+            <i class="fas fa-check-double" aria-hidden="true"></i>
+            Select All
+          </button>
+          <button type="button" class="btn-chip unselect-all" (click)="c.selectNone()" [disabled]="c.rightRows().length === 0 || c.checked.size === 0">
+            <i class="fas fa-xmark" aria-hidden="true"></i>
+            UnSelect
+          </button>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th class="col-check">เลือก</th>
+              <th class="col-seq-sm">#</th>
+              <th class="col-code">รหัสยา</th>
+              <th class="col-name">ชื่อยา</th>
+              <th class="col-qty">จำนวน</th>
+              <th class="col-unit">หน่วย</th>
+              <th class="col-pos">ตำแหน่ง</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of c.rightRows(); track r._id; let i = $index) {
+              <tr [class.selected]="isChecked(r)" (click)="c.toggle(r._id)" class="clickable-row">
+                <td class="col-check">
+                  <input type="checkbox" [checked]="isChecked(r)"
+                         (click)="$event.stopPropagation()"
+                         (change)="c.toggle(r._id)"
+                         [attr.aria-label]="'เลือก ' + r.orderitemname" />
+                </td>
+                <td class="col-seq-sm">{{ r.seq ?? (i + 1) }}</td>
+                <td class="col-code"><span class="code-text">{{ r.orderitemcode }}</span></td>
+                <td class="col-name" [title]="r.orderitemname">{{ r.orderitemname }}</td>
+                <td class="col-qty"><strong>{{ r.orderqty }}</strong></td>
+                <td class="col-unit">{{ r.orderunitdesc ?? r.orderunitcode }}</td>
+                <td class="col-pos">
+                  @if (position(r); as pos) {
+                    <span class="pos-badge">{{ pos }}</span>
+                  } @else {
+                    <span class="muted">-</span>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr class="empty-row">
+                <td colspan="7">
+                  <div class="table-empty">
+                    <i class="fas fa-boxes-stacked" aria-hidden="true"></i>
+                    <span>ยังไม่มีรายการยาใน packagemaster</span>
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
 
   @if (showHistory) {
     <app-history-dialog [rows]="historyRows" (closed)="showHistory = false" />
   }
 
   <footer class="status">
-    <span>เครื่อง: {{ computerName() }}</span>
-    <span>IP: {{ ip }}</span>
-    <span>Server: {{ serverUrl }}</span>
-    <span>Version: {{ version || '-' }}</span>
+    <span><i class="fas fa-desktop" aria-hidden="true"></i> เครื่อง: <strong>{{ computerName() }}</strong></span>
+    <span><i class="fas fa-network-wired" aria-hidden="true"></i> IP: <strong>{{ ip }}</strong></span>
+    <span><i class="fas fa-server" aria-hidden="true"></i> Server: <strong>{{ serverUrl }}</strong></span>
+    <span class="status-ver">v{{ version || '-' }}</span>
   </footer>
 </div>

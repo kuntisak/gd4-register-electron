@@ -12,6 +12,7 @@ function fakes(over: Record<string, any> = {}) {
     scanGuideSheet: vi.fn(() => of({ status: 200, data: [RX()] })),
     findBasket: vi.fn(() => of({ status: 200, data: [NEW] })),
     reprintRows: vi.fn(() => of({ status: 200, data: [] })),
+    basketRows: vi.fn(() => of({ status: 200, data: ['ไม่พบข้อมูล'] })),
     changeBasket: vi.fn(() => of({ status: 200 })),
     ...over,
   };
@@ -58,7 +59,7 @@ describe('BasketChangeController', () => {
 
   it('prescription number falls back to the rows lookup', async () => {
     const rows = [
-      { _id: 'a', _id_prescription: 'rx1', prescriptionno: 'P1', basketid: 'R5', basketno: '5' },
+      { _id: 'a', _id_prescription: 'rx1', prescriptionno: 'P1', hn: '123', vn: '9', patientname: 'ทดสอบ ระบบ', basketid: 'R5', basketno: '5' },
       { _id: 'b', _id_prescription: 'rx1', prescriptionno: 'P1', basketid: 'R5', basketno: '5' },
     ];
     const { c, order } = fakes({
@@ -69,7 +70,46 @@ describe('BasketChangeController', () => {
     expect(order.reprintRows).toHaveBeenCalledWith({ prescriptionno: 'P1' });
     expect(c.rx._id).toBe('rx1');
     expect(c.rx.packagemaster.length).toBe(2);
+    expect(c.rx.hn).toBe('123');
+    expect(c.rx.patientname).toBe('ทดสอบ ระบบ');
     expect(c.step).toBe('scan-basket');
+  });
+
+  it('a guide-sheet id that itemidentify does not know (other zone) is looked up by _id_prescription', async () => {
+    const ID = '6b20f9b6eecbc7153ff5165e';
+    const rows = [{ _id: 'a', _id_prescription: ID, prescriptionno: 'P9', basketid: 'R5', basketno: '5' }];
+    const { c, order } = fakes({
+      scanGuideSheet: vi.fn(() => of({ status: 400, data: {} })),
+      reprintRows: vi.fn(() => of({ status: 200, data: rows })),
+    });
+    await c.onScan(ID);
+    expect(order.reprintRows).toHaveBeenCalledWith({ _id_prescription: ID });
+    expect(c.rx._id).toBe(ID);
+    expect(c.step).toBe('scan-basket');
+  });
+
+  it('the same basket is recognised whatever the letter case of the RFID', async () => {
+    const rx = { _id: 'rx1', prescriptionno: 'P1', packagemaster: [{ _id: 'a', basketid: 'r5', basketno: '5' }] };
+    const { c, toast } = fakes({
+      scanGuideSheet: vi.fn(() => of({ status: 200, data: [rx] })),
+      findBasket: vi.fn(() => of({ status: 200, data: [{ rfid: 'R5', no: 5 }] })),
+    });
+    await c.onScan('rx1');
+    await c.onScan('R5');
+    expect(c.step).toBe('scan-basket');
+    expect(toast.error.mock.calls[0][0]).toContain('ตะกร้าเดิม');
+  });
+
+  it('a basket without a number is refused', async () => {
+    const rx = { _id: 'rx1', prescriptionno: 'P1', packagemaster: [{ _id: 'a', basketid: 'R5', basketno: '5' }] };
+    const { c, toast } = fakes({
+      scanGuideSheet: vi.fn(() => of({ status: 200, data: [rx] })),
+      findBasket: vi.fn(() => of({ status: 200, data: [{ rfid: 'R9' }] })),
+    });
+    await c.onScan('rx1');
+    await c.onScan('R9');
+    expect(c.step).toBe('scan-basket');
+    expect(toast.error.mock.calls[0][0]).toContain('ไม่ถูกต้อง');
   });
 
   it('refuses a prescription without a basket, and a closed one', async () => {
@@ -103,15 +143,24 @@ describe('BasketChangeController', () => {
   });
 
   it('basket held by another open prescription is refused', async () => {
-    const { c, toast } = fakes({ reprintRows: vi.fn(() => of({ status: 200, data: [{ _id: 'z', _id_prescription: 'rx2', prescriptionno: 'P2' }] })) });
+    const { c, toast } = fakes({ basketRows: vi.fn(() => of({ status: 200, data: [{ _id: 'z', _id_prescription: 'rx2', prescriptionno: 'P2' }] })) });
     await c.onScan('rx1');
     await c.onScan('R9');
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('ถูกใช้งานอยู่'));
     expect(c.step).toBe('scan-basket');
   });
 
+  it('basket left unclosed from an earlier day is refused (lookup is not limited to today)', async () => {
+    const { c, order, toast } = fakes({ basketRows: vi.fn(() => of({ status: 200, data: [{ _id: 'y', _id_prescription: 'old', prescriptionno: 'P0', ordercreatedate: '2026-12-10T03:00:00Z' }] })) });
+    await c.onScan('rx1');
+    await c.onScan('R9');
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('ถูกใช้งานอยู่'));
+    expect(order.basketRows).toHaveBeenCalledWith('R9');
+    expect(c.step).toBe('scan-basket');
+  });
+
   it('basket whose other prescription is closed is allowed', async () => {
-    const { c } = fakes({ reprintRows: vi.fn(() => of({ status: 200, data: [{ _id: 'z', _id_prescription: 'rx2', medtransferdatetime: 'd' }] })) });
+    const { c } = fakes({ basketRows: vi.fn(() => of({ status: 200, data: [{ _id: 'z', _id_prescription: 'rx2', medtransferdatetime: 'd' }] })) });
     await c.onScan('rx1');
     await c.onScan('R9');
     expect(c.step).toBe('confirm');
@@ -119,7 +168,7 @@ describe('BasketChangeController', () => {
 
   it('in-use lookup failing or non-200 fails closed', async () => {
     for (const rr of [vi.fn(() => throwError(() => new Error('down'))), vi.fn(() => of({ status: 500 }))]) {
-      const { c, order, toast } = fakes({ reprintRows: rr });
+      const { c, order, toast } = fakes({ basketRows: rr });
       await c.onScan('rx1');
       await c.onScan('R9');
       expect(toast.error).toHaveBeenCalled();
@@ -153,11 +202,11 @@ describe('BasketChangeController', () => {
   });
 
   it('basket lookup returning only this prescription own rows still reaches confirm', async () => {
-    const reprintRows = vi.fn((f: any) => of({ status: 200, data: f.basketid ? [{ _id: 'a', _id_prescription: 'rx1', prescriptionno: 'P1' }] : [] }));
-    const { c } = fakes({ reprintRows });
+    const basketRows = vi.fn(() => of({ status: 200, data: [{ _id: 'a', _id_prescription: 'rx1', prescriptionno: 'P1' }] }));
+    const { c } = fakes({ basketRows });
     await c.onScan('rx1');
     await c.onScan('R9');
-    expect(reprintRows).toHaveBeenCalledWith({ basketid: 'R9' });
+    expect(basketRows).toHaveBeenCalledWith('R9');
     expect(c.step).toBe('confirm');
   });
 

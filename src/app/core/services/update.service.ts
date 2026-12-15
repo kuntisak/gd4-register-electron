@@ -33,6 +33,8 @@ export class UpdateService {
   readonly percent = signal(0);
   readonly error = signal('');
   readonly dismissed = signal(false);
+  private installing = false;
+  private downloading = false;
 
   /** A page registers this so updates never interrupt a pick in progress. */
   setBusyCheck(fn: () => boolean) {
@@ -67,7 +69,7 @@ export class UpdateService {
     try {
       const r: UpdateInfo = await this.electron.ipcRenderer.invoke('updater:check');
       if (r.error) {
-        this.toast.warning('ไม่สามารถตรวจสอบการอัปเดตได้');
+        this.toast.warning(`ไม่สามารถตรวจสอบการอัปเดตได้: ${r.error}`, 6000);
       } else if (r.updateAvailable) {
         this.dismissed.set(false);
         this.info.set(r);
@@ -81,30 +83,42 @@ export class UpdateService {
   }
 
   async download() {
-    if (this.status() === 'downloading') return;
+    if (this.status() === 'downloading' || this.downloading) return;
+    this.downloading = true;
     this.error.set('');
     try {
       await this.electron.ipcRenderer.invoke('updater:download');
     } catch (e: any) {
       this.status.set('error');
       this.error.set(e?.message || String(e));
+    } finally {
+      this.downloading = false;
     }
   }
 
   async install() {
+    if (this.installing) return;
     if (this.busyCheck()) {
       this.toast.warning('มีงานที่กำลังดำเนินการอยู่ กรุณาทำให้เสร็จก่อนอัปเดต', 5000);
       return;
     }
     const v = this.info()?.latestVersion ?? '';
-    const ok = await inlineConfirm(
-      `ดาวน์โหลดเวอร์ชัน v${v} เรียบร้อยแล้ว\nโปรแกรมจะปิดเพื่อติดตั้งเวอร์ชันใหม่ ต้องการดำเนินการต่อหรือไม่?`,
-    );
-    if (!ok) return;
-    const r = await this.electron.ipcRenderer.invoke('updater:install');
-    if (!r?.ok) {
+    this.installing = true;
+    try {
+      const ok = await inlineConfirm(
+        `ดาวน์โหลดเวอร์ชัน v${v} เรียบร้อยแล้ว\nโปรแกรมจะปิดเพื่อติดตั้งเวอร์ชันใหม่ ต้องการดำเนินการต่อหรือไม่?`,
+      );
+      if (!ok) return;
+      const r = await this.electron.ipcRenderer.invoke('updater:install');
+      if (!r?.ok) {
+        this.status.set('error');
+        this.error.set(r?.error || 'ติดตั้งไม่สำเร็จ');
+      }
+    } catch (e: any) {
       this.status.set('error');
-      this.error.set(r?.error || 'ติดตั้งไม่สำเร็จ');
+      this.error.set(e?.message || 'ติดตั้งไม่สำเร็จ');
+    } finally {
+      this.installing = false;
     }
   }
 }
