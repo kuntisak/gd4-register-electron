@@ -123,15 +123,27 @@ export class RegisterController {
         this.deps.toast.error(`ไม่พบใบสั่งยา ${code}`);
         return;
       }
+      const withBasket = (rx.packagemaster ?? []).filter((p: any) => p?.basketid);
+      const ids = new Set(withBasket.map((p: any) => String(p.basketid)));
+      if (ids.size > 1) {
+        this.deps.toast.error(`ใบสั่งยา ${rx.prescriptionno ?? rx._id} มีรายการยาอยู่หลายตะกร้า ไม่สามารถ Register ได้ กรุณาใช้หน้าเปลี่ยนตะกร้า`);
+        return;
+      }
       this.flow.loadPrescription(rx);
       this.checked = new Set();
-      // Already paired earlier (e.g. before a restart): show it as paired, never save again.
-      const pairedRow = (rx.packagemaster ?? []).find((p: any) => p?.basketid);
-      if (pairedRow) {
-        this.flow.setBasket({ rfid: String(pairedRow.basketid), no: Number(pairedRow.basketno) });
-        this.flow.markPaired();
-        this.selectAll();
-        this.deps.toast.error(`ใบสั่งยานี้จับคู่ตะกร้า ${pairedRow.basketno} แล้ว กด ปิดงาน เพื่อปิดงาน`);
+      if (withBasket.length > 0) {
+        const basket: Basket = { rfid: String(withBasket[0].basketid), no: Number(withBasket[0].basketno) };
+        this.flow.setBasket(basket);
+        if (rx.regisdatetime) {
+          // Fully registered earlier (e.g. before a restart): show as paired, never save again.
+          this.flow.markPaired();
+          this.selectAll();
+          this.deps.toast.error(`ใบสั่งยานี้จับคู่ตะกร้า ${basket.no} แล้ว กด ปิดงาน เพื่อปิดงาน`);
+        } else {
+          // Rows written, prescription not (step-2 failure before a restart): same as a pending retry.
+          this.pendingBasket = basket;
+          this.deps.toast.error(`ใบสั่งยานี้บันทึกไม่ครบ (ตะกร้า ${basket.no}) กด "บันทึกซ้ำ" หรือสแกนตะกร้าเดิม`);
+        }
       }
     } catch (e) {
       console.error('Register scanGuideSheet error:', e);

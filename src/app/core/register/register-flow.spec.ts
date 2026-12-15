@@ -242,8 +242,37 @@ describe('RegisterController', () => {
     expect(c.flow.step).toBe('ready-to-close');
   });
 
+  it('half-written (rows have basket, prescription has no regisdatetime) -> pending retry, no stickers until success', async () => {
+    const half = { ...RX, regisdatetime: null, packagemaster: [{ _id: 'a', basketid: 'R9', basketno: '9' }, { _id: 'b', basketid: 'R9', basketno: '9' }] };
+    const { c, order, print } = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [half] })) } });
+    await c.scanGuide('rx1');
+    expect(c.flow.step).toBe('scan-basket');
+    expect(c.flow.canClose()).toBe(false);
+    expect(c.canRetrySave()).toBe(true);
+    expect(c.pendingBasket).toEqual({ rfid: 'R9', no: 9 });
+    expect(order.saveRegister).not.toHaveBeenCalled();
+    expect(print.printMedicationLabels).not.toHaveBeenCalled();
+    await c.close();
+    expect(order.closeJob).not.toHaveBeenCalled();
+    await c.scanBasket('R9');
+    expect(order.saveRegister).toHaveBeenCalledTimes(1);
+    expect((order.saveRegister.mock.calls[0] as any[])[1]).toEqual({ rfid: 'R9', no: 9 });
+    expect(print.printMedicationLabels).toHaveBeenCalledTimes(1);
+    expect(c.flow.canClose()).toBe(true);
+  });
+
+  it('rows carrying different baskets -> refused, nothing written', async () => {
+    const mixed = { ...RX, regisdatetime: null, packagemaster: [{ _id: 'a', basketid: 'R9', basketno: '9' }, { _id: 'b', basketid: 'R8', basketno: '8' }] };
+    const { c, order, toast } = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [mixed] })) } });
+    await c.scanGuide('rx1');
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('หลายตะกร้า'));
+    expect(c.flow.step).toBe('scan-guide');
+    await c.scanBasket('R9');
+    expect(order.saveRegister).not.toHaveBeenCalled();
+  });
+
   it('a prescription whose rows already carry a basket loads as paired, never saved again', async () => {
-    const paired = { ...RX, packagemaster: [{ _id: 'a', basketid: 'R9', basketno: '9' }, { _id: 'b', basketid: 'R9', basketno: '9' }] };
+    const paired = { ...RX, regisdatetime: '2026-12-15T08:00:00Z', packagemaster: [{ _id: 'a', basketid: 'R9', basketno: '9' }, { _id: 'b', basketid: 'R9', basketno: '9' }] };
     const { c, order, print } = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [paired] })) } });
     await c.scanGuide('rx1');
     expect(c.flow.step).toBe('ready-to-close');
