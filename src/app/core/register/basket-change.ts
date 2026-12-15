@@ -96,6 +96,7 @@ export class BasketChangeController {
     if (rows.length === 0) return null;
     const id = String(rows[0]._id_prescription);
     const mine = rows.filter(x => String(x._id_prescription) === id);
+    if (mine.length !== rows.length) throw new Error(`เลข ${code} ตรงกับหลายใบสั่งยา กรุณาสแกนใบนำทางแทน`);
     return { _id: id, prescriptionno: mine[0].prescriptionno ?? code, packagemaster: mine };
   }
 

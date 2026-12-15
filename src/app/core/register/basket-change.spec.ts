@@ -151,6 +151,40 @@ describe('BasketChangeController', () => {
     expect(c.rx).toBeNull();
   });
 
+  it('basket lookup returning only this prescription own rows still reaches confirm', async () => {
+    const reprintRows = vi.fn((f: any) => of({ status: 200, data: f.basketid ? [{ _id: 'a', _id_prescription: 'rx1', prescriptionno: 'P1' }] : [] }));
+    const { c } = fakes({ reprintRows });
+    await c.onScan('rx1');
+    await c.onScan('R9');
+    expect(reprintRows).toHaveBeenCalledWith({ basketid: 'R9' });
+    expect(c.step).toBe('confirm');
+  });
+
+  it('prescription-level medtransferdatetime (rows without it) is refused, nothing written', async () => {
+    const closed: any = RX(); closed.medtransferdatetime = '2026-12-15';
+    const { c, order, toast } = fakes({ scanGuideSheet: vi.fn(() => of({ status: 200, data: [closed] })) });
+    await c.onScan('rx1');
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('ปิดงานแล้ว'));
+    expect(c.step).toBe('scan-rx');
+    expect(order.changeBasket).not.toHaveBeenCalled();
+  });
+
+  it('typed number matching rows of several prescriptions is refused, no state change', async () => {
+    const rows = [
+      { _id: 'a', _id_prescription: 'rx1', prescriptionno: 'P1', basketid: 'R5' },
+      { _id: 'b', _id_prescription: 'rx2', prescriptionno: 'P1', basketid: 'R6' },
+    ];
+    const { c, order, toast } = fakes({
+      scanGuideSheet: vi.fn(() => of({ status: 200, data: [] })),
+      reprintRows: vi.fn(() => of({ status: 200, data: rows })),
+    });
+    await c.onScan('P1');
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('สแกนใบนำทาง'));
+    expect(c.step).toBe('scan-rx');
+    expect(c.rx).toBeNull();
+    expect(order.changeBasket).not.toHaveBeenCalled();
+  });
+
   it('busy blocks a second scan while one is in flight', async () => {
     const { c, order } = fakes();
     await Promise.all([c.onScan('rx1'), c.onScan('rx1')]);
