@@ -1,5 +1,5 @@
 // ============================================================
-// 🎰 VENDING MACHINE HEADER — Light Mode, Candy Red Panel
+// REGISTER HEADER
 // ============================================================
 $header-height: 72px;
 
@@ -36,7 +36,7 @@ $header-height: 72px;
   pointer-events: none;
 
   .network-status,
-  .cabinet-badge {
+  .device-badge {
     display: flex;
     align-items: center;
     min-height: 34px;
@@ -68,15 +68,6 @@ $header-height: 72px;
       }
     }
 
-    &.serial-status {
-      pointer-events: auto;
-      cursor: pointer;
-
-      &:hover {
-        background: rgba(15, 25, 46, 0.34);
-      }
-    }
-
     .pulse-ring {
       width: 8px;
       height: 8px;
@@ -89,16 +80,9 @@ $header-height: 72px;
       color: rgba(255, 255, 255, 0.95);
       white-space: nowrap;
     }
-
-    .port-name {
-      color: #ffd54f;
-      font-size: 12px;
-      font-weight: 800;
-      white-space: nowrap;
-    }
   }
 
-  .cabinet-badge {
+  .device-badge {
     gap: 6px;
     padding: 6px 12px;
     font-size: 13px;
@@ -126,12 +110,12 @@ $header-height: 72px;
     gap: 8px;
 
     .network-status,
-    .cabinet-badge {
+    .device-badge {
       min-height: 32px;
     }
 
     .network-status,
-    .cabinet-badge {
+    .device-badge {
       font-size: 12px;
       padding: 5px 10px;
     }
@@ -221,8 +205,8 @@ $header-height: 72px;
   }
 }
 
-// Cabinet ID
-.cabinet-badge {
+// This computer
+.device-badge {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -343,14 +327,6 @@ $header-height: 72px;
       }
     }
 
-    &.serial-status {
-      cursor: pointer;
-
-      &:hover {
-        background: rgba(255, 255, 255, 0.12);
-      }
-    }
-
     .pulse-ring {
       width: 8px;
       height: 8px;
@@ -362,54 +338,6 @@ $header-height: 72px;
     .status-text {
       color: rgba(255, 255, 255, 0.9);
       white-space: nowrap;
-    }
-
-    .port-name {
-      color: rgba(255, 213, 79, 0.95);
-      font-weight: 700;
-      font-size: 12px;
-      white-space: nowrap;
-    }
-  }
-
-  // Inactivity Timer
-  .inactivity-badge {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 14px;
-    background: rgba(255, 255, 255, 0.15);
-    border: 1px solid rgba(255, 255, 255, 0.3);
-    border-radius: 20px;
-    font-size: 13px;
-    color: #ffffff;
-    font-family: "JetBrains Mono", "Roboto Mono", monospace;
-    font-weight: 600;
-    transition: all 0.3s ease;
-
-    i {
-      color: #ffd54f;
-      font-size: 12px;
-    }
-
-    .timer-val {
-      min-width: 40px;
-      text-align: center;
-      color: #1f3052;
-    }
-
-    &.warning {
-      background: rgba(0, 0, 0, 0.2);
-      border-color: rgba(255, 213, 79, 0.6);
-      animation: gentle-pulse 2s infinite;
-
-      i {
-        color: #ffd54f;
-      }
-
-      .timer-val {
-        color: #ffd54f;
-      }
     }
   }
 
@@ -458,21 +386,6 @@ $header-height: 72px;
           font-weight: 700;
           color: #ffffff;
         }
-      }
-
-      .avatar {
-        width: 40px;
-        height: 40px;
-        border-radius: 50%;
-        background: rgba(255, 255, 255, 0.2);
-        color: #fff;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-weight: 700;
-        font-size: 16px;
-        border: 2px solid rgba(255, 213, 79, 0.7);
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
       }
 
       .dropdown-icon {
@@ -552,74 +465,6 @@ $header-height: 72px;
         background: #dde1e7;
         margin: 4px 0;
       }
-    }
-  }
-
-  .modal-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background: rgba(10, 18, 36, 0.65);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 2000;
-    padding: 20px;
-  }
-
-  .modal-card {
-    position: relative;
-    width: min(680px, 100%);
-    max-height: 90vh;
-    overflow-y: auto;
-    background: #0f192e;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 18px;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
-    padding: 24px;
-  }
-
-  .modal-close-btn {
-    position: absolute;
-    top: 16px;
-    right: 16px;
-    width: 36px;
-    height: 36px;
-    border: none;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.08);
-    color: #ffffff;
-    font-size: 1.5rem;
-    line-height: 1;
-    cursor: pointer;
-  }
-
-  .header-close-btn {
-    width: 36px;
-    height: 36px;
-    background: rgba(255, 255, 255, 0.18);
-    border: 1px solid rgba(255, 255, 255, 0.35);
-    border-radius: 10px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: rgba(255, 255, 255, 0.9);
-    cursor: pointer;
-    transition: all 0.2s;
-    margin-left: 8px;
-    outline: none;
-
-    &:hover {
-      background: rgba(0, 0, 0, 0.15);
-      color: #fff;
-      border-color: rgba(255, 255, 255, 0.6);
-      transform: scale(1.05);
-    }
-
-    &:active {
-      transform: scale(0.95);
     }
   }
 }
@@ -786,20 +631,6 @@ $header-height: 72px;
   }
 }
 
-@keyframes gentle-pulse {
-  0% {
-    box-shadow: 0 0 0 0 rgba(255, 213, 79, 0.3);
-  }
-
-  50% {
-    box-shadow: 0 0 10px rgba(255, 213, 79, 0.4);
-  }
-
-  100% {
-    box-shadow: 0 0 0 0 rgba(255, 213, 79, 0.3);
-  }
-}
-
 @keyframes shutdownFadeIn {
   from {
     opacity: 0;
@@ -833,7 +664,7 @@ $header-height: 72px;
 @media (max-width: 860px) {
   .brand .brand-divider,
   .brand img + .brand-divider + img,
-  .cabinet-badge .label {
+  .device-badge .label {
     display: none;
   }
 }

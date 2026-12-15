@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
-import { HeaderComponent } from './header.component';
+import { HeaderComponent, pingHost } from './header.component';
 
 describe('HeaderComponent', () => {
   let component: HeaderComponent;
@@ -22,5 +22,15 @@ describe('HeaderComponent', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+});
+
+describe('pingHost', () => {
+  it('returns safe hostnames only', () => {
+    expect(pingHost('http://192.168.34.246:6426')).toBe('192.168.34.246');
+    expect(pingHost('https://srv-1.local/')).toBe('srv-1.local');
+    expect(pingHost('http://-n5/')).toBe('');
+    expect(pingHost('not a url')).toBe('');
+    expect(pingHost('http://[::1]/')).toBe('');
   });
 });

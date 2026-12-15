@@ -5,6 +5,18 @@ import { AuthService } from '../../core/services/auth.service';
 import { ElectronService } from '../../core/services/electron/electron.service';
 import { SettingsService } from '../../core/services/settings.service';
 
+/**
+ * Hostname of the server URL if it is safe to put in a ping command line
+ * (letters, digits, dots, hyphens; never starting with '-'), else ''.
+ */
+export function pingHost(serverUrl: string): string {
+  try {
+    const host = new URL(serverUrl).hostname;
+    return /^[A-Za-z0-9][A-Za-z0-9.\-]*$/.test(host) ? host : '';
+  } catch {
+    return '';
+  }
+}
 
 @Component({
   selector: 'app-header',
@@ -33,6 +45,11 @@ export class HeaderComponent implements OnInit, OnDestroy {
 
   now = new Date();
   private clockInterval: any;
+
+  /** Host shown in the connection tooltip. */
+  get serverHost(): string {
+    return pingHost(this.settings.serverBase()) || '-';
+  }
 
   get isLoginPage(): boolean {
     return this.router.url === '/login';
@@ -127,9 +144,8 @@ export class HeaderComponent implements OnInit, OnDestroy {
 
     if (this.electronService.isElectron) {
       try {
-        const url = new URL(this.settings.serverBase());
-        const host = url.hostname;
-        if (!/^[A-Za-z0-9.\-]+$/.test(host)) throw new Error('bad host');
+        const host = pingHost(this.settings.serverBase());
+        if (!host) throw new Error('bad host');
         const command = process.platform === 'win32' ? `ping -n 1 ${host}` : `ping -c 1 ${host}`;
 
         this.electronService.childProcess.exec(command, (error: any) => {
