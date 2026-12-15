@@ -76,4 +76,14 @@ describe('HistoryLog', () => {
     await h.load();
     expect(h.all()).toEqual([]);
   });
+
+  it('7-day edge: keeps from 00:00 of the day 6 days ago, drops the second before', async () => {
+    const { db } = makeDb([
+      { at: new Date(2026, 11, 8, 23, 59, 59).toISOString(), prescriptionNo: 'JUST_OUT', action: 'guide' },
+      { at: new Date(2026, 11, 9, 0, 0, 0).toISOString(), prescriptionNo: 'EDGE_IN', action: 'guide' },
+    ]);
+    const h = new HistoryLog(db, () => NOW);
+    await h.load();
+    expect(h.all().map(e => e.prescriptionNo)).toEqual(['EDGE_IN']);
+  });
 });

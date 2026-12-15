@@ -50,7 +50,6 @@ export class RegisterComponent implements OnInit, OnDestroy {
 
   guideCode = '';
   basketCode = '';
-  rxNo = '';
   showHistory = false;
   historyRows: HistoryEntry[] = [];
   elapsed = '00:00';
@@ -107,7 +106,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
   }
 
   reprintGuide(): void {
-    void this.c.reprintGuide(this.rxNo);
+    void this.c.reprintGuide();
   }
 
   reprintSticker(): void {

@@ -352,7 +352,7 @@ describe('RegisterController reprint (read-only)', () => {
     const { c, order, print, history, toast } = fakes();
     await c.scanGuide('rx1');
     order.scanGuideSheet.mockClear();
-    await c.reprintGuide('');
+    await c.reprintGuide();
     expect(order.scanGuideSheet).toHaveBeenCalledWith('rx1', 'PC1');
     expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
     expect(toast.error).not.toHaveBeenCalled();
@@ -362,7 +362,10 @@ describe('RegisterController reprint (read-only)', () => {
 
   it('typed number: resolved with reprintRows then loaded with scanGuideSheet; flow is not changed', async () => {
     const { c, order, print } = fakes({ order: { reprintRows: vi.fn(() => rowsFor('rxZ')) } });
-    await c.reprintGuide(' P7 ');
+    c.rxNo = ' P7 ';
+    await c.reprintGuide();
+    expect(print.printGuideSheet).not.toHaveBeenCalled(); // waits for confirmation
+    await c.confirmReprint();
     expect(order.reprintRows).toHaveBeenCalledWith({ prescriptionno: 'P7' });
     expect(order.scanGuideSheet).toHaveBeenCalledWith('rxZ', 'PC1');
     expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
@@ -372,21 +375,25 @@ describe('RegisterController reprint (read-only)', () => {
   it('typed number matching two prescriptions is refused', async () => {
     const two = of({ status: 200, data: [{ _id_prescription: 'a' }, { _id_prescription: 'b' }] });
     const { c, print, toast } = fakes({ order: { reprintRows: vi.fn(() => two) } });
-    await c.reprintGuide('P7');
+    c.rxNo = 'P7';
+    await c.reprintGuide();
     expect(print.printGuideSheet).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalled();
   });
 
   it('a typed guide barcode that is not a prescription number still prints', async () => {
     const { c, order, print } = fakes();
-    await c.reprintGuide('gd4|rx1');
+    c.rxNo = 'gd4|rx1';
+    await c.reprintGuide();
+    await c.confirmReprint();
     expect(order.scanGuideSheet).toHaveBeenCalledWith('rx1', 'PC1');
     expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
   });
 
   it('nothing typed and nothing loaded -> error, no request', async () => {
     const { c, order, print, toast } = fakes();
-    await c.reprintGuide('  ');
+    c.rxNo = '  ';
+    await c.reprintGuide();
     expect(order.scanGuideSheet).not.toHaveBeenCalled();
     expect(order.reprintRows).not.toHaveBeenCalled();
     expect(print.printGuideSheet).not.toHaveBeenCalled();
@@ -398,7 +405,8 @@ describe('RegisterController reprint (read-only)', () => {
       reprintRows: vi.fn(() => of({ status: 200, data: [] })),
       scanGuideSheet: vi.fn(() => of({ status: 404, data: [] })),
     } });
-    await c.reprintGuide('NOPE');
+    c.rxNo = 'NOPE';
+    await c.reprintGuide();
     expect(print.printGuideSheet).not.toHaveBeenCalled();
     expect(history.add).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalled();
@@ -411,20 +419,20 @@ describe('RegisterController reprint (read-only)', () => {
       .mockResolvedValue({ success: true });
     const { c, history, toast } = fakes({ print: { printGuideSheet } });
     await c.scanGuide('rx1');
-    await c.reprintGuide('');
-    await c.reprintGuide('');
+    await c.reprintGuide();
+    await c.reprintGuide();
     expect(toast.error).toHaveBeenCalledTimes(2);
     expect(history.add).not.toHaveBeenCalled();
     expect(c.busy).toBe(false);
-    await c.reprintGuide('');
+    await c.reprintGuide();
     expect(history.add).toHaveBeenCalledTimes(1);
   });
 
   it('double click prints once', async () => {
     const { c, print } = fakes();
     await c.scanGuide('rx1');
-    const p1 = c.reprintGuide('');
-    const p2 = c.reprintGuide('');
+    const p1 = c.reprintGuide();
+    const p2 = c.reprintGuide();
     await Promise.all([p1, p2]);
     expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
   });
@@ -481,11 +489,151 @@ describe('RegisterController reprint (read-only)', () => {
     order.saveRegister.mockClear();
     order.closeJob.mockClear();
     queue.addStickers.mockClear();
-    await c.reprintGuide('');
-    await c.reprintGuide('P7');
+    await c.reprintGuide();
+    c.rxNo = 'P7';
+    await c.reprintGuide();
+    await c.confirmReprint();
     await c.reprintStickers();
     expect(order.saveRegister).not.toHaveBeenCalled();
     expect(order.closeJob).not.toHaveBeenCalled();
     expect(queue.addStickers).not.toHaveBeenCalled();
+  });
+});
+
+describe('RegisterController reprint target and confirmation', () => {
+  beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => {}));
+  afterEach(() => vi.restoreAllMocks());
+
+  const other = { _id: 'rxZ', prescriptionno: 'P7', hn: 'HN77', packagemaster: [] };
+  const pick = () => ({
+    reprintRows: vi.fn(() => of({ status: 200, data: [{ _id_prescription: 'rxZ' }] })),
+    scanGuideSheet: vi.fn((code: string) => of({ status: 200, data: [code === 'rxZ' ? structuredClone(other) : structuredClone(RX)] })),
+  });
+
+  it('typed number: lookup only, shows the target, prints nothing until confirmed', async () => {
+    const { c, print, history } = fakes({ order: pick() });
+    c.rxNo = 'P7';
+    await c.reprintGuide();
+    expect(print.printGuideSheet).not.toHaveBeenCalled();
+    expect(c.pendingReprint?.prescriptionno).toBe('P7');
+    expect(c.pendingReprint?.hn).toBe('HN77');
+    expect(c.busy).toBe(false);
+    await c.confirmReprint();
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
+    expect(print.printGuideSheet.mock.calls[0][0]._id).toBe('rxZ');
+    expect(c.pendingReprint).toBeNull();
+    expect(c.rxNo).toBe('');
+    expect(history.add).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancel clears the typed number and the pending target, prints nothing', async () => {
+    const { c, print } = fakes({ order: pick() });
+    c.rxNo = 'P7';
+    await c.reprintGuide();
+    c.cancelReprint();
+    expect(c.pendingReprint).toBeNull();
+    expect(c.rxNo).toBe('');
+    await c.confirmReprint();
+    expect(print.printGuideSheet).not.toHaveBeenCalled();
+  });
+
+  it('a second reprint request replaces the pending one', async () => {
+    const order = pick();
+    const { c, print } = fakes({ order });
+    c.rxNo = 'P7';
+    await c.reprintGuide();
+    order.scanGuideSheet.mockImplementation(() => of({ status: 200, data: [{ _id: 'rxY', prescriptionno: 'P8', packagemaster: [] }] }));
+    c.rxNo = 'P8';
+    await c.reprintGuide();
+    expect(c.pendingReprint?.prescriptionno).toBe('P8');
+    await c.confirmReprint();
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
+    expect(print.printGuideSheet.mock.calls[0][0]._id).toBe('rxY');
+  });
+
+  it('empty field reprints the loaded prescription in one click (no confirmation)', async () => {
+    const { c, print } = fakes();
+    await c.scanGuide('rx1');
+    await c.reprintGuide();
+    expect(c.pendingReprint).toBeNull();
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
+  });
+
+  it('a stale typed number never targets the next loaded prescription', async () => {
+    const { c, print } = fakes({ order: pick() });
+    c.rxNo = 'P7';
+    await c.reprintGuide();
+    await c.confirmReprint();
+    await c.scanGuide('rx1');
+    await c.reprintGuide();
+    expect(print.printGuideSheet.mock.calls[1][0]._id).toBe('rx1');
+  });
+
+  it('typed but unconfirmed number is dropped when a new guide sheet is loaded', async () => {
+    const { c, print } = fakes({ order: pick() });
+    c.rxNo = 'P7';
+    await c.reprintGuide();
+    await c.scanGuide('rx1');
+    expect(c.rxNo).toBe('');
+    expect(c.pendingReprint).toBeNull();
+    await c.confirmReprint();
+    expect(print.printGuideSheet).not.toHaveBeenCalled();
+  });
+
+  it('closing the job clears the typed number', async () => {
+    const { c } = fakes();
+    await c.scanGuide('rx1');
+    await c.scanBasket('R9');
+    c.rxNo = 'P7';
+    await c.close();
+    expect(c.rxNo).toBe('');
+  });
+
+  it('refusals (ambiguous, not found) clear the typed number and any pending target', async () => {
+    const order = pick();
+    const { c } = fakes({ order });
+    c.rxNo = 'P7';
+    await c.reprintGuide();
+    order.reprintRows.mockImplementation(() => of({ status: 200, data: [{ _id_prescription: 'a' }, { _id_prescription: 'b' }] }));
+    c.rxNo = 'P7';
+    await c.reprintGuide();
+    expect(c.rxNo).toBe('');
+    expect(c.pendingReprint).toBeNull();
+    order.reprintRows.mockImplementation(() => of({ status: 200, data: [] }));
+    order.scanGuideSheet.mockImplementation(() => of({ status: 404, data: [] }));
+    c.rxNo = 'NOPE';
+    await c.reprintGuide();
+    expect(c.rxNo).toBe('');
+  });
+
+  it('confirm print failure keeps the pending target for retry; double confirm prints once', async () => {
+    const printGuideSheet = vi.fn().mockResolvedValueOnce({ success: false, error: 'off' }).mockResolvedValue({ success: true });
+    const { c, toast } = fakes({ order: pick(), print: { printGuideSheet } });
+    c.rxNo = 'P7';
+    await c.reprintGuide();
+    await c.confirmReprint();
+    expect(toast.error).toHaveBeenCalled();
+    expect(c.pendingReprint).not.toBeNull();
+    await Promise.all([c.confirmReprint(), c.confirmReprint()]);
+    expect(printGuideSheet).toHaveBeenCalledTimes(2);
+    expect(c.pendingReprint).toBeNull();
+  });
+
+  it('reprint while a step-2 retry is pending leaves the pending state and flow untouched', async () => {
+    const saveRegister = vi.fn(() => throwError(() => new RegisterSaveError('x', 2)));
+    const reprintRows = vi.fn((f: any) => of({ status: 200, data: f.prescriptionno ? [{ _id_prescription: 'rxZ' }] : [] }));
+    const { c } = fakes({ order: { ...pick(), reprintRows, saveRegister } });
+    await c.scanGuide('rx1');
+    await c.scanBasket('R9');
+    expect(c.pendingBasket).not.toBeNull();
+    const before = { step: c.flow.step, rx: c.flow.rx, basket: c.flow.basket, pending: c.pendingBasket };
+    c.rxNo = 'P7';
+    await c.reprintGuide();
+    await c.confirmReprint();
+    await c.reprintGuide();
+    expect(c.flow.step).toBe(before.step);
+    expect(c.flow.rx).toBe(before.rx);
+    expect(c.flow.basket).toBe(before.basket);
+    expect(c.pendingBasket).toBe(before.pending);
   });
 });

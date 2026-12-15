@@ -61,7 +61,9 @@ export class HistoryLog {
   }
 
   private prune(): void {
-    const min = dayStart(this.now()) - (KEEP_DAYS - 1) * 86400000;
+    const n = this.now();
+    // keep from 00:00 (local) of the day KEEP_DAYS-1 days ago
+    const min = new Date(n.getFullYear(), n.getMonth(), n.getDate() - (KEEP_DAYS - 1)).getTime();
     this.entries = this.entries.filter(e => Date.parse(e.at) >= min);
   }
 

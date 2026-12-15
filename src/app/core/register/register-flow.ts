@@ -135,6 +135,7 @@ export class RegisterController {
         return;
       }
       this.flow.loadPrescription(rx);
+      this.clearReprint();
       this.checked = new Set();
       if (withBasket.length > 0) {
         const basket: Basket = { rfid: String(withBasket[0].basketid), no: Number(withBasket[0].basketno) };
@@ -279,15 +280,25 @@ export class RegisterController {
     }
   }
 
+  /** Text typed in the เลขที่ใบสั่งยา field. Used only while non-empty. */
+  rxNo = '';
+  /** Prescription found for the typed number, waiting for ยืนยัน. Display + print only. */
+  pendingReprint: any | null = null;
+
+  private clearReprint(): void {
+    this.rxNo = '';
+    this.pendingReprint = null;
+  }
+
   /**
-   * Reprint the guide sheet of the typed prescription number (or guide barcode),
-   * or of the loaded prescription when the field is empty. Read-only on the
-   * server: only scanGuideSheet / reprintRows are called, then the printer.
-   * The loaded prescription on screen is never changed.
+   * Guide-sheet reprint. Field empty: the loaded prescription is re-fetched and
+   * printed at once. Field typed: the prescription is looked up and shown
+   * (pendingReprint); nothing prints until confirmReprint(). Read-only on the
+   * server; the loaded prescription, step and pending retry are never touched.
    */
-  async reprintGuide(typed: string): Promise<void> {
+  async reprintGuide(): Promise<void> {
     if (this.busy || this.closing) return;
-    const code = normalizeScan(typed);
+    const code = normalizeScan(this.rxNo);
     const loaded = this.flow.rx;
     if (!code && !loaded) {
       this.deps.toast.error('กรุณากรอกเลขที่ใบสั่งยา หรือสแกนใบนำทางก่อน');
@@ -304,6 +315,7 @@ export class RegisterController {
           (r?.status === 200 && Array.isArray(r.data) ? r.data : [])
             .filter((x: any) => x?._id_prescription).map((x: any) => String(x._id_prescription)));
         if (ids.size > 1) {
+          this.clearReprint();
           this.deps.toast.error(`เลข ${code} ตรงกับหลายใบสั่งยา กรุณาสแกนใบนำทางแทน`);
           return;
         }
@@ -312,19 +324,50 @@ export class RegisterController {
       const res = await firstValueFrom(this.deps.order.scanGuideSheet(id, this.deps.computerName()));
       const rx = res?.status === 200 ? res.data?.[0] : null;
       if (!rx?._id) {
+        this.clearReprint();
         this.deps.toast.error(`ไม่พบใบสั่งยา ${code || id}`);
         return;
       }
-      const out = await this.deps.print.printGuideSheet(rx);
-      if (!out?.success) throw new Error(out?.error || 'print failed');
-      this.deps.toast.success(`พิมพ์ใบนำทาง ${rx.prescriptionno ?? rx._id} ซ้ำแล้ว`);
-      this.record('guide', rx);
+      if (code) {
+        this.pendingReprint = rx; // replaces an earlier one; confirmed by the operator
+        return;
+      }
+      await this.printReprint(rx);
     } catch (e) {
       console.error('Register reprint guide error:', e);
       this.deps.toast.error(`พิมพ์ใบนำทางซ้ำไม่สำเร็จ: ${errText(e)}`);
     } finally {
       this.busy = false;
     }
+  }
+
+  /** ยืนยัน: prints the prescription shown by reprintGuide(). */
+  async confirmReprint(): Promise<void> {
+    const rx = this.pendingReprint;
+    if (!rx || this.busy || this.closing) return;
+    this.busy = true;
+    try {
+      await this.printReprint(rx);
+    } catch (e) {
+      console.error('Register reprint guide error:', e);
+      this.deps.toast.error(`พิมพ์ใบนำทางซ้ำไม่สำเร็จ: ${errText(e)}`);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** ยกเลิก. */
+  cancelReprint(): void {
+    if (this.busy) return;
+    this.clearReprint();
+  }
+
+  private async printReprint(rx: any): Promise<void> {
+    const out = await this.deps.print.printGuideSheet(rx);
+    if (!out?.success) throw new Error(out?.error || 'print failed'); // pending target kept for retry
+    this.clearReprint();
+    this.deps.toast.success(`พิมพ์ใบนำทาง ${rx.prescriptionno ?? rx._id} ซ้ำแล้ว`);
+    this.record('guide', rx);
   }
 
   /** Reprint stickers of the ticked rows of the loaded prescription. Not counted again. */
@@ -367,6 +410,7 @@ export class RegisterController {
       this.deps.toast.success(`ปิดงาน ใบสั่งยา ${rx.prescriptionno ?? rx._id} แล้ว`);
       this.record('close', rx, this.flow.basket?.no);
       this.flow.reset();
+      this.clearReprint();
       this.checked = new Set();
       return true;
     } catch (e) {

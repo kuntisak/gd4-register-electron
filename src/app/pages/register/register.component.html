@@ -74,11 +74,19 @@
     <button type="button" class="btn" (click)="c.selectAll()" [disabled]="c.rightRows().length === 0">Select All</button>
     <button type="button" class="btn" (click)="c.selectNone()" [disabled]="c.rightRows().length === 0">UnSelect All</button>
     <label class="rxno">เลขที่ใบสั่งยา
-      <input type="text" [(ngModel)]="rxNo" (keyup.enter)="reprintGuide()" [disabled]="c.busy || c.closing" placeholder="เลขที่ใบสั่งยา" />
+      <input type="text" [(ngModel)]="c.rxNo" (keyup.enter)="reprintGuide()" [disabled]="c.busy || c.closing" placeholder="เลขที่ใบสั่งยา" />
     </label>
-    <button type="button" class="btn" (click)="reprintGuide()" [disabled]="c.busy || c.closing || (!rxNo.trim() && !c.flow.rx)">Reprint ใบนำทาง</button>
+    <button type="button" class="btn" (click)="reprintGuide()" [disabled]="c.busy || c.closing || (!c.rxNo.trim() && !c.flow.rx)">Reprint ใบนำทาง</button>
     <button type="button" class="btn" (click)="reprintSticker()" [disabled]="c.busy || c.closing || c.checked.size === 0">RePrint Sticker</button>
   </section>
+
+  @if (c.pendingReprint; as p) {
+    <section class="confirm-reprint">
+      <span>พิมพ์ใบนำทางของ <b>{{ p.prescriptionno ?? p._id }}</b>@if (p.hn) { HN <b>{{ p.hn }}</b> } ?</span>
+      <button type="button" class="btn primary" (click)="c.confirmReprint()" [disabled]="c.busy">ยืนยัน</button>
+      <button type="button" class="btn" (click)="c.cancelReprint()" [disabled]="c.busy">ยกเลิก</button>
+    </section>
+  }
 
   @if (showHistory) {
     <app-history-dialog [rows]="historyRows" (closed)="showHistory = false" />
