@@ -1,0 +1,118 @@
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { OrderService } from './order.service';
+import { SettingsService } from './settings.service';
+
+const BASE = 'http://srv.test:1';
+const USER = { userID: 'u1', userName: 'Tester' };
+const RX = { _id: 'rx1', packagemaster: [{ _id: 'p1' }, { _id: 'p2' }] };
+const BASKET = { rfid: 'RF123', no: 7 };
+
+describe('OrderService register calls', () => {
+  let svc: OrderService;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: SettingsService, useValue: { serverBase: () => BASE } },
+      ],
+    });
+    svc = TestBed.inject(OrderService);
+    http = TestBed.inject(HttpTestingController);
+  });
+  afterEach(() => http.verify());
+
+  it('scanGuideSheet posts computername + itemidentify', () => {
+    let out: any;
+    svc.scanGuideSheet('abc', 'PC1').subscribe(r => (out = r));
+    const req = http.expectOne(`${BASE}/packagemaster/order/itemidentify`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ computername: 'PC1', itemidentify: 'abc' });
+    req.flush({ status: 200, data: [] });
+    expect(out.status).toBe(200);
+  });
+
+  it('saveRegister writes rows, then the prescription only after status 200', () => {
+    let out: any;
+    svc.saveRegister(RX, BASKET, USER).subscribe(r => (out = r));
+    const r1 = http.expectOne(`${BASE}/packagemaster/updatepackagemaster/update`);
+    expect(r1.request.body).toEqual([
+      { _id: 'p1', basketid: 'RF123', basketno: '7', regisdatetime: 'datetime', regisuserid: 'u1', regisusername: 'Tester' },
+      { _id: 'p2', basketid: 'RF123', basketno: '7', regisdatetime: 'datetime', regisuserid: 'u1', regisusername: 'Tester' },
+    ]);
+    http.expectNone(`${BASE}/order/updaterxopd`);
+    r1.flush({ status: 200, data: [] });
+    const r2 = http.expectOne(`${BASE}/order/updaterxopd`);
+    expect(r2.request.body).toEqual({ _id: 'rx1', regisdatetime: 'datetime' });
+    r2.flush({ status: 200, data: {} });
+    expect(out.status).toBe(200);
+  });
+
+  it('saveRegister sends nothing else and errors when the first write answers 400', () => {
+    let err: any;
+    svc.saveRegister(RX, BASKET, USER).subscribe({ error: e => (err = e) });
+    http.expectOne(`${BASE}/packagemaster/updatepackagemaster/update`).flush({ status: 400, data: 'x' });
+    http.expectNone(`${BASE}/order/updaterxopd`);
+    expect(err).toBeTruthy();
+    expect(err.step).toBe(1);
+  });
+
+  it('saveRegister errors when the first write fails at HTTP level, no second request', () => {
+    let err: any;
+    svc.saveRegister(RX, BASKET, USER).subscribe({ error: e => (err = e) });
+    http.expectOne(`${BASE}/packagemaster/updatepackagemaster/update`)
+      .flush('boom', { status: 500, statusText: 'Server Error' });
+    http.expectNone(`${BASE}/order/updaterxopd`);
+    expect(err.step).toBe(1);
+  });
+
+  it('saveRegister rejects visibly when step 2 fails, and a retry writes the same values', () => {
+    let err: any;
+    svc.saveRegister(RX, BASKET, USER).subscribe({ error: e => (err = e) });
+    const a1 = http.expectOne(`${BASE}/packagemaster/updatepackagemaster/update`);
+    const body1 = JSON.parse(JSON.stringify(a1.request.body));
+    a1.flush({ status: 200, data: [] });
+    http.expectOne(`${BASE}/order/updaterxopd`).flush({ status: 400, data: 'x' });
+    expect(err.step).toBe(2);
+    expect(err.message).toContain('rx1');
+
+    // retry with the same inputs
+    let out: any;
+    svc.saveRegister(RX, BASKET, USER).subscribe(r => (out = r));
+    const b1 = http.expectOne(`${BASE}/packagemaster/updatepackagemaster/update`);
+    expect(b1.request.body).toEqual(body1);
+    b1.flush({ status: 200, data: [] });
+    const b2 = http.expectOne(`${BASE}/order/updaterxopd`);
+    expect(b2.request.body).toEqual({ _id: 'rx1', regisdatetime: 'datetime' });
+    b2.flush({ status: 200, data: {} });
+    expect(out.status).toBe(200);
+    expect(err).toBeTruthy();
+  });
+
+  it('saveRegister step 2 HTTP failure is reported as step 2', () => {
+    let err: any;
+    svc.saveRegister(RX, BASKET, USER).subscribe({ error: e => (err = e) });
+    http.expectOne(`${BASE}/packagemaster/updatepackagemaster/update`).flush({ status: 200, data: [] });
+    http.expectOne(`${BASE}/order/updaterxopd`).flush('boom', { status: 500, statusText: 'Server Error' });
+    expect(err.step).toBe(2);
+  });
+
+  it('closeJob posts only the three keys', () => {
+    svc.closeJob('rx1', USER).subscribe();
+    const req = http.expectOne(`${BASE}/order/orderendjob`);
+    expect(req.request.body).toEqual({ _id_prescription: 'rx1', medtransferuserid: 'u1', medtransferusername: 'Tester' });
+    expect(Object.keys(req.request.body).sort()).toEqual(['_id_prescription', 'medtransferuserid', 'medtransferusername']);
+    req.flush({ status: 200 });
+  });
+
+  it('reprintRows posts the filter as the body', () => {
+    svc.reprintRows({ prescriptionno: 'P1' }).subscribe();
+    const req = http.expectOne(`${BASE}/packagemaster/order/orderbasket`);
+    expect(req.request.body).toEqual({ prescriptionno: 'P1' });
+    req.flush({ status: 200, data: [] });
+  });
+});
