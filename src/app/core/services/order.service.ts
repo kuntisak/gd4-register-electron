@@ -179,6 +179,31 @@ export class OrderService {
     );
   }
 
+  /**
+   * Moves an already-paired, still-open prescription to another basket: rewrites
+   * basketid/basketno on every row and nothing else (regisdatetime/regis user stay).
+   * Refuses a closed job (medtransferdatetime) before any HTTP.
+   */
+  changeBasket(
+    rx: { _id: string; medtransferdatetime?: any; packagemaster: { _id: string; medtransferdatetime?: any }[] },
+    basket: { rfid: string; no: number }
+  ): Observable<any> {
+    const pkgs = rx?.packagemaster;
+    if (!rx?._id || !Array.isArray(pkgs) || pkgs.length === 0 || pkgs.some(p => !p?._id) || !basket?.rfid) {
+      return throwError(() => new Error(`cannot change basket: missing prescription id, package rows or basket (prescription ${rx?._id})`));
+    }
+    if (rx.medtransferdatetime || pkgs.some(p => p.medtransferdatetime)) {
+      return throwError(() => new Error(`cannot change basket: prescription ${rx._id} is already closed`));
+    }
+    const rows = pkgs.map(p => ({ _id: p._id, basketid: basket.rfid, basketno: String(basket.no) }));
+    return this.http.post(`${this.baseUrl}/packagemaster/updatepackagemaster/update`, rows).pipe(
+      map((res: any) => {
+        if (res?.status !== 200) throw new Error(`change basket rejected (status ${res?.status}) for prescription ${rx._id}`);
+        return res;
+      })
+    );
+  }
+
   /** ปิดงาน: sets medtransfer* on the prescription's rows. Call for nothing else. */
   closeJob(rxId: string, user: { userID: string; userName: string }): Observable<any> {
     if (!rxId || !user?.userID) {

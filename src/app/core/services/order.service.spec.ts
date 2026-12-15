@@ -116,6 +116,51 @@ describe('OrderService register calls', () => {
     req.flush({ status: 200, data: [] });
   });
 
+  describe('changeBasket', () => {
+    const URL = `${BASE}/packagemaster/updatepackagemaster/update`;
+
+    it('posts only _id/basketid/basketno for every row, one request, no register fields', () => {
+      let out: any;
+      svc.changeBasket({ ...RX, regisdatetime: 'x' } as any, BASKET).subscribe(r => (out = r));
+      const req = http.expectOne(URL);
+      expect(req.request.body).toEqual([
+        { _id: 'p1', basketid: 'RF123', basketno: '7' },
+        { _id: 'p2', basketid: 'RF123', basketno: '7' },
+      ]);
+      http.expectNone(`${BASE}/order/updaterxopd`);
+      req.flush({ status: 200, data: [] });
+      expect(out.status).toBe(200);
+    });
+
+    it('errors on status 400 and on HTTP failure', () => {
+      let e1: any, e2: any;
+      svc.changeBasket(RX, BASKET).subscribe({ error: e => (e1 = e) });
+      http.expectOne(URL).flush({ status: 400, data: 'x' });
+      expect(e1).toBeTruthy();
+      svc.changeBasket(RX, BASKET).subscribe({ error: e => (e2 = e) });
+      http.expectOne(URL).flush('boom', { status: 500, statusText: 'Server Error' });
+      expect(e2).toBeTruthy();
+    });
+
+    const bad: [string, any, any][] = [
+      ['empty packagemaster', { _id: 'rx1', packagemaster: [] }, BASKET],
+      ['missing packagemaster', { _id: 'rx1' }, BASKET],
+      ['missing rx._id', { _id: '', packagemaster: [{ _id: 'p1' }] }, BASKET],
+      ['row with falsy _id', { _id: 'rx1', packagemaster: [{ _id: 'p1' }, { _id: '' }] }, BASKET],
+      ['empty basket.rfid', RX, { rfid: '', no: 7 }],
+      ['closed job (row with medtransferdatetime)', { _id: 'rx1', packagemaster: [{ _id: 'p1' }, { _id: 'p2', medtransferdatetime: '2026-12-15' }] }, BASKET],
+      ['closed job (prescription level)', { ...RX, medtransferdatetime: '2026-12-15' }, BASKET],
+    ];
+    for (const [name, rx, basket] of bad) {
+      it(`rejects before any HTTP: ${name}`, () => {
+        let err: any;
+        svc.changeBasket(rx, basket).subscribe({ error: e => (err = e) });
+        expect(err).toBeTruthy();
+        http.verify();
+      });
+    }
+  });
+
   describe('input guards (no HTTP when input is unusable)', () => {
     const cases: [string, any, any][] = [
       ['empty packagemaster', { _id: 'rx1', packagemaster: [] }, BASKET],

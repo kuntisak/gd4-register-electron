@@ -1,1 +1,54 @@
-<h2>Basket Management</h2>
+<div class="bm">
+  <h2>Basket Management</h2>
+  <ol class="steps">
+    <li [class.active]="c.step === 'scan-rx'" [class.done]="c.step !== 'scan-rx'">1. สแกนใบสั่งยา</li>
+    <li [class.active]="c.step === 'scan-basket'" [class.done]="c.step === 'confirm'">2. สแกนตะกร้าใหม่</li>
+    <li [class.active]="c.step === 'confirm'">3. ยืนยัน</li>
+  </ol>
+
+  <section class="fields">
+    <label>
+      ใบนำทาง / เลขที่ใบสั่งยา
+      <input #rxInput type="text" [(ngModel)]="rxCode" (keyup.enter)="submitRx()"
+             [disabled]="c.busy || c.step !== 'scan-rx'" placeholder="สแกนบาร์โค้ดใบนำทาง" />
+    </label>
+    <label>
+      ตะกร้าใหม่
+      <input #basketInput type="text" [(ngModel)]="basketCode" (keyup.enter)="submitBasket()"
+             [disabled]="c.busy || c.step !== 'scan-basket'" placeholder="RFID / เลขตะกร้า" />
+    </label>
+  </section>
+
+  @if (c.rx; as rx) {
+    <section class="info">
+      <div><span>เลขที่ใบสั่งยา</span><b>{{ rx.prescriptionno }}</b></div>
+      <div><span>HN</span><b>{{ rx.hn ?? '-' }}</b></div>
+      <div><span>ชื่อผู้ป่วย</span><b>{{ rx.patientname ?? '-' }}</b></div>
+      <div><span>ตะกร้าปัจจุบัน</span><b>{{ c.currentBasketText() }}</b></div>
+      <div><span>ตะกร้าใหม่</span><b>{{ c.newBasket?.no ?? '-' }}</b></div>
+    </section>
+    <table>
+      <thead><tr><th>#</th><th>รหัสยา</th><th>ชื่อยา</th><th>จำนวน</th><th>ตะกร้าปัจจุบัน</th><th>ตะกร้าใหม่</th></tr></thead>
+      <tbody>
+        @for (r of c.rows(); track r._id; let i = $index) {
+          <tr>
+            <td>{{ i + 1 }}</td><td>{{ r.orderitemcode }}</td><td>{{ r.orderitemname }}</td><td>{{ r.orderqty }}</td>
+            <td>{{ r.basketno ?? '-' }}</td><td>{{ c.newBasket?.no ?? '-' }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  } @else {
+    <p class="hint">สแกนใบนำทางของใบสั่งยาที่ต้องการเปลี่ยนตะกร้า</p>
+  }
+
+  <section class="buttons">
+    <button type="button" class="btn primary" (click)="confirm()" [disabled]="c.step !== 'confirm' || c.busy">
+      {{ c.busy && c.step === 'confirm' ? 'กำลังบันทึก...' : 'เปลี่ยนตะกร้า' }}
+    </button>
+    @if (c.step === 'confirm') {
+      <button type="button" class="btn" (click)="c.backToBasket()" [disabled]="c.busy">เลือกตะกร้าใหม่</button>
+    }
+    <button type="button" class="btn" (click)="cancel()" [disabled]="c.busy || c.step === 'scan-rx'">ยกเลิก</button>
+  </section>
+</div>
