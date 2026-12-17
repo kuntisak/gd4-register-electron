@@ -51,6 +51,8 @@ export interface RegisterDeps {
   };
   print: {
     printMedicationLabels(labels: { rx: any; drug: any }[]): Promise<{ success: boolean; error?: string }>;
+    /** Renders the stickers ahead of time; null = not available (print normally). */
+    prepareMedicationLabels?(labels: { rx: any; drug: any }[]): Promise<{ send(): Promise<{ success: boolean; error?: string; expired?: boolean }>; discard(): void } | null>;
     printGuideSheet(rx: any): Promise<{ success: boolean; error?: string }>;
   };
   history: { add(e: Omit<HistoryEntry, 'at'>): void };
@@ -372,6 +374,37 @@ export class RegisterController {
     }
   }
 
+  /** Today's rows of this prescription as the server has them now (read only); null = could not read. */
+  private async serverRows(rxId: string): Promise<any[] | null> {
+    try {
+      const r = await firstValueFrom(this.deps.order.reprintRows({ _id_prescription: String(rxId) }));
+      if (r?.status !== 200 || !Array.isArray(r.data)) return null;
+      return r.data.filter((x: any) => x && typeof x === 'object' && String(x._id_prescription) === String(rxId));
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Right before writing: another station may have paired or closed this prescription since it was
+   * loaded (several computers can share one device queue). Returns the refusal text, or null to go on.
+   */
+  private async pairingBlocked(rxId: string, basket: Basket): Promise<string | null> {
+    const rows = await this.serverRows(rxId);
+    if (rows === null) return 'ตรวจสอบสถานะใบสั่งยาไม่สำเร็จ กรุณาลองใหม่';
+    if (rows.some(r => r.medtransferdatetime)) return 'ใบสั่งยานี้ปิดงานแล้ว (อาจถูกทำจากเครื่องอื่น)';
+    const other = rows.find(r => r.basketid && String(r.basketid).toLowerCase() !== basket.rfid.toLowerCase());
+    if (other) return `ใบสั่งยานี้ถูกจับคู่ตะกร้า ${other.basketno ?? '?'} แล้ว (อาจถูกทำจากเครื่องอื่น) จึงไม่บันทึกทับ`;
+    return null;
+  }
+
+  /** After both writes: every row must now carry this basket and a register time. Unreadable = not checked. */
+  private async pairingVerified(rxId: string, basket: Basket): Promise<boolean> {
+    const rows = await this.serverRows(rxId);
+    if (!rows || rows.length === 0) return true;
+    return rows.every(r => r.basketid && String(r.basketid).toLowerCase() === basket.rfid.toLowerCase() && r.regisdatetime);
+  }
+
   /** saveRegister (one automatic retry on step 2), then stickers. */
   private async save(basket: Basket): Promise<void> {
     const rx = this.flow.rx;
@@ -392,6 +425,17 @@ export class RegisterController {
       user = who;
     }
     const actor = user;
+    const blocked = await this.pairingBlocked(rx._id, basket);
+    if (blocked) {
+      this.flow.basket = null;
+      this.pendingBasket = null;
+      this.deps.toast.error(blocked);
+      return;
+    }
+    // Render the stickers while the basket is being saved (nothing on a sticker depends on the basket).
+    const early = this.rows().map(drug => ({ rx, drug }));
+    const prep = this.deps.print.prepareMedicationLabels?.(early).catch(() => null) ?? null;
+    const dropPrep = () => { void prep?.then(p => p?.discard()); };
     const attempt = () => firstValueFrom(this.deps.order.saveRegister(rx, basket, user));
     try {
       try {
@@ -401,6 +445,7 @@ export class RegisterController {
         await attempt(); // rows written, prescription not: the same writes again are safe
       }
     } catch (e) {
+      dropPrep(); // nothing will be printed for this attempt
       console.error('Register saveRegister error:', e);
       if (e instanceof RegisterSaveError && e.step === 2) {
         this.pendingBasket = basket;
@@ -410,6 +455,12 @@ export class RegisterController {
         this.flow.basket = null;
         this.deps.toast.error(`บันทึกตะกร้าไม่สำเร็จ: ${errText(e)}`);
       }
+      return;
+    }
+    if (!(await this.pairingVerified(rx._id, basket))) {
+      dropPrep();
+      this.pendingBasket = basket;
+      this.deps.toast.error('ตรวจสอบหลังบันทึกแล้วข้อมูลตะกร้าบนเซิร์ฟเวอร์ไม่ตรง กด "บันทึกซ้ำ" เพื่อลองใหม่ (ยังไม่พิมพ์สติ๊กเกอร์)');
       return;
     }
     this.pendingBasket = null;
@@ -422,7 +473,15 @@ export class RegisterController {
 
     const labels = this.rows().map(drug => ({ rx, drug }));
     try {
-      const res = await this.deps.print.printMedicationLabels(labels);
+      let res: { success: boolean; error?: string; expired?: boolean } | undefined;
+      const ready = await prep;
+      if (ready) {
+        res = await ready.send();
+        // The prepared PDF is gone and nothing was sent: print the normal way.
+        if (!res?.success && res?.expired) res = await this.deps.print.printMedicationLabels(labels);
+      } else {
+        res = await this.deps.print.printMedicationLabels(labels);
+      }
       if (!res?.success) throw new Error(res?.error || 'print failed');
       this.deps.queue.addStickers(labels.length);
       this.record('sticker', rx, basket.no, actor);

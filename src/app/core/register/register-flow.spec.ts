@@ -219,6 +219,107 @@ describe('RegisterController', () => {
     expect(c.flow.step).toBe('scan-basket');
   });
 
+  describe('guards around the pairing write', () => {
+    const rows = (over: any = {}) => [{ _id: 'a', _id_prescription: 'rx1', ...over }, { _id: 'b', _id_prescription: 'rx1', ...over }];
+    const withRows = (fn: () => any) => fakes({ order: { reprintRows: vi.fn(fn) } });
+
+    it('refuses to overwrite a prescription another station already paired to a different basket', async () => {
+      const f = withRows(() => of({ status: 200, data: rows({ basketid: 'OTHER', basketno: '77', regisdatetime: 'x' }) }));
+      await f.c.scanGuide('rx1');
+      await f.c.scanBasket('R9');
+      expect(f.order.saveRegister).not.toHaveBeenCalled();
+      expect(f.print.printMedicationLabels).not.toHaveBeenCalled();
+      expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('ตะกร้า 77'));
+      expect(f.c.flow.basket).toBeNull();
+    });
+
+    it('refuses a prescription closed elsewhere', async () => {
+      const f = withRows(() => of({ status: 200, data: rows({ medtransferdatetime: '2026-12-17T01:00:00Z' }) }));
+      await f.c.scanGuide('rx1');
+      await f.c.scanBasket('R9');
+      expect(f.order.saveRegister).not.toHaveBeenCalled();
+      expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('ปิดงานแล้ว'));
+    });
+
+    it('cannot read the server state -> nothing is written', async () => {
+      const f = withRows(() => throwError(() => new Error('down')));
+      await f.c.scanGuide('rx1').catch(() => {});
+      expect(f.order.saveRegister).not.toHaveBeenCalled();
+    });
+
+    it('rows already carrying the same basket (a retry) are allowed', async () => {
+      const f = fakes();
+      await f.c.scanGuide('rx1');
+      f.order.reprintRows = vi.fn(() => of({ status: 200, data: rows({ basketid: BASKET.rfid.toLowerCase(), basketno: '9', regisdatetime: 'x' }) }));
+      await f.c.scanBasket('R9');
+      expect(f.order.saveRegister).toHaveBeenCalledTimes(1);
+    });
+
+    it('after the write the server rows must carry the basket; otherwise no stickers and "save again" stays available', async () => {
+      const f = fakes();
+      await f.c.scanGuide('rx1');
+      let n = 0;
+      f.order.reprintRows = vi.fn(() => of({ status: 200, data: n++ === 0 ? [] : rows({ basketid: 'WRONG', regisdatetime: 'x' }) }));
+      await f.c.scanBasket('R9');
+      expect(f.order.saveRegister).toHaveBeenCalledTimes(1);
+      expect(f.print.printMedicationLabels).not.toHaveBeenCalled();
+      expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('ไม่ตรง'));
+      expect(f.c.canRetrySave()).toBe(true);
+    });
+  });
+
+  describe('stickers prepared while saving', () => {
+    const handle = (over: any = {}) => ({ send: vi.fn(async () => ({ success: true })), discard: vi.fn(), ...over });
+
+    it('prints with the prepared PDF instead of rendering again', async () => {
+      const f = fakes();
+      const h = handle();
+      f.deps.print.prepareMedicationLabels = vi.fn(async () => h);
+      await f.c.scanGuide('rx1');
+      await f.c.scanBasket('R9');
+      expect(f.deps.print.prepareMedicationLabels).toHaveBeenCalledTimes(1);
+      expect(h.send).toHaveBeenCalledTimes(1);
+      expect(f.print.printMedicationLabels).not.toHaveBeenCalled();
+      expect(f.queue.addStickers).toHaveBeenCalledWith(2);
+      expect(h.discard).not.toHaveBeenCalled();
+    });
+
+    it('a failed save throws the prepared PDF away and prints nothing', async () => {
+      const f = fakes({ order: { saveRegister: vi.fn(() => throwError(() => new RegisterSaveError('x', 1))) } });
+      const h = handle();
+      f.deps.print.prepareMedicationLabels = vi.fn(async () => h);
+      await f.c.scanGuide('rx1');
+      await f.c.scanBasket('R9');
+      await Promise.resolve();
+      expect(h.discard).toHaveBeenCalledTimes(1);
+      expect(h.send).not.toHaveBeenCalled();
+      expect(f.print.printMedicationLabels).not.toHaveBeenCalled();
+    });
+
+    it('an expired prepared PDF falls back to the normal print once; other failures do not reprint', async () => {
+      const f = fakes();
+      f.deps.print.prepareMedicationLabels = vi.fn(async () => handle({ send: vi.fn(async () => ({ success: false, expired: true })) }));
+      await f.c.scanGuide('rx1');
+      await f.c.scanBasket('R9');
+      expect(f.print.printMedicationLabels).toHaveBeenCalledTimes(1);
+
+      const g = fakes();
+      g.deps.print.prepareMedicationLabels = vi.fn(async () => handle({ send: vi.fn(async () => ({ success: false, error: 'printer off' })) }));
+      await g.c.scanGuide('rx1');
+      await g.c.scanBasket('R9');
+      expect(g.print.printMedicationLabels).not.toHaveBeenCalled();
+      expect(g.toast.error).toHaveBeenCalledWith(expect.stringContaining('พิมพ์สติ๊กเกอร์ไม่สำเร็จ'));
+    });
+
+    it('no prepared handle (not available) prints the normal way', async () => {
+      const f = fakes();
+      f.deps.print.prepareMedicationLabels = vi.fn(async () => null);
+      await f.c.scanGuide('rx1');
+      await f.c.scanBasket('R9');
+      expect(f.print.printMedicationLabels).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('SE-MED badge confirm', () => {
     const badge = { userID: 'u7', userName: 'Pharmacist' };
 
