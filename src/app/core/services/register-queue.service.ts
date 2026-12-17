@@ -30,6 +30,8 @@ export class RegisterQueueService {
   private inFlight = new Set<string>();
   /** A refresh() asked for while a poll was running: run once more right after it. */
   private rerun = false;
+  /** deviceCode of this computer's devices (firstzone matches on them); looked up once, reset on restart/stop. */
+  private shelfCodes: string[] = [];
   /** Guide prints that failed: retried with a growing pause instead of on every poll. */
   private printFailures = new Map<string, { n: number; at: number }>();
 
@@ -57,6 +59,7 @@ export class RegisterQueueService {
     this.timer = null;
     this.gen++;
     this.polling = false;
+    this.shelfCodes = [];
     if (wasRunning) this.arm();
   }
 
@@ -75,6 +78,7 @@ export class RegisterQueueService {
     this.polling = false;
     this.rerun = false;
     this.resetAuto = true;
+    this.shelfCodes = [];
     this.head.set(null);
   }
 
@@ -109,12 +113,13 @@ export class RegisterQueueService {
       const name = this.settings.computerName();
       const userId = this.auth?.getUser()?.userID ? String(this.auth.getUser().userID) : '';
       const ms = Math.min(Math.max(this.settings.settings().pollSeconds * 1000 || 0, 5000), 8000);
-      const [next, counts, userRows] = await Promise.all([
+      const [next, counts, userRows, waitingRx] = await Promise.all([
         firstValueFrom(this.order.getNextRegister(name).pipe(timeout(ms))),
         firstValueFrom(this.order.getRegisterCounts(name).pipe(timeout(ms))),
         userId && this.order.reprintRows
           ? firstValueFrom(this.order.reprintRows({ regisuserid: userId }).pipe(timeout(ms), catchError(() => of(null))))
           : Promise.resolve(null),
+        this.waitingPrescriptions(name, ms),
       ]);
       if (gen !== this.gen) return;
       // A server fault answered over HTTP is not "nothing waiting" (firstzone answers 201 + [] for an empty queue).
@@ -131,7 +136,8 @@ export class RegisterQueueService {
         ).size;
       }
       this.counts.set({
-        waiting: Number(row?.jobscount) || 0,
+        // Prescriptions this computer can really print; countzone (package rows of the whole zone) only as fallback.
+        waiting: waitingRx ?? (Number(row?.jobscount) || 0),
         total,
         stickers: this.log.stickersToday(),
       });
@@ -155,6 +161,25 @@ export class RegisterQueueService {
           void this.refresh();
         }
       }
+    }
+  }
+
+  /** Prescriptions waiting at this computer (same rules as firstzone), or null when it cannot be told. */
+  private async waitingPrescriptions(name: string, ms: number): Promise<number | null> {
+    if (!this.order.getWaitingRx || !this.order.getDevices) return null;
+    try {
+      if (!this.shelfCodes.length) {
+        const dev = await firstValueFrom(this.order.getDevices({ computerName: name }).pipe(timeout(ms)));
+        this.shelfCodes = dev?.status === 200 && Array.isArray(dev.data)
+          ? dev.data.map((d: any) => d?.deviceCode).filter((c: unknown): c is string => typeof c === 'string' && !!c)
+          : [];
+        if (!this.shelfCodes.length) return null;
+      }
+      const res = await firstValueFrom(this.order.getWaitingRx(this.shelfCodes).pipe(timeout(ms)));
+      if (res?.status !== 200 || !Array.isArray(res.data)) return null;
+      return new Set(res.data.filter((r: any) => r?._id).map((r: any) => String(r._id))).size;
+    } catch {
+      return null;
     }
   }
 

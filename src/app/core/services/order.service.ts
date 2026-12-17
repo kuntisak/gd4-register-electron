@@ -67,6 +67,23 @@ export class OrderService {
     return this.http.post(`${this.baseUrl}/packagemaster/countzone`, { computername: computerName });
   }
 
+  /**
+   * Today's prescriptions this computer still has to register (read only): the same
+   * conditions firstzone uses, so the count matches what the queue can actually print.
+   * { status, data: [prescription, ...] }.
+   */
+  getWaitingRx(shelfCodes: string[]): Observable<any> {
+    return this.http.post(`${this.baseUrl}/packagemaster/order/filter`, {
+      firstzone: { $in: shelfCodes },
+      voiddatetime: null,
+      medtransferdatetime: null,
+      checkoutdatetime: null,
+      jobdatetime: null,
+      itemidentify: { $ne: null },
+      regisdatetime: { $in: [null, ''] },
+    });
+  }
+
   /** Guide-sheet barcode (= prescription _id) -> prescription with this zone's package rows. */
   scanGuideSheet(itemidentify: string, computerName: string): Observable<any> {
     return this.http.post(`${this.baseUrl}/packagemaster/order/itemidentify`, {

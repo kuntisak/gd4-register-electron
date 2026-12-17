@@ -71,6 +71,34 @@ describe('RegisterQueueService', () => {
     expect(day.guides).toEqual(['rx1']);
   });
 
+  it('waiting counts prescriptions of this computer (firstzone rules), not countzone package rows', async () => {
+    (order as any).getDevices = vi.fn(() => of({ status: 200, data: [{ deviceCode: 'LED-Z3' }] }));
+    (order as any).getWaitingRx = vi.fn(() => of({ status: 200, data: [{ _id: 'a' }, { _id: 'b' }, { _id: 'a' }] }));
+    make();
+    await svc.refresh(); await flush();
+    expect((order as any).getWaitingRx).toHaveBeenCalledWith(['LED-Z3']);
+    expect(svc.counts().waiting).toBe(2); // countzone said 3
+    await svc.refresh(); await flush();
+    expect((order as any).getDevices).toHaveBeenCalledTimes(1); // device codes are looked up once
+  });
+
+  it('an empty list means 0 waiting even when countzone counts rows of other zones', async () => {
+    (order as any).getDevices = vi.fn(() => of({ status: 200, data: [{ deviceCode: 'LED-Z3' }] }));
+    (order as any).getWaitingRx = vi.fn(() => of({ status: 200, data: [] }));
+    make();
+    await svc.refresh(); await flush();
+    expect(svc.counts().waiting).toBe(0);
+  });
+
+  it('falls back to countzone when the prescription list cannot be read', async () => {
+    (order as any).getDevices = vi.fn(() => of({ status: 200, data: [{ deviceCode: 'LED-Z3' }] }));
+    (order as any).getWaitingRx = vi.fn(() => throwError(() => new Error('down')));
+    make();
+    await svc.refresh(); await flush();
+    expect(svc.counts().waiting).toBe(3);
+    expect(svc.offline()).toBe(false);
+  });
+
   it('records an automatic guide print in history; a failed print is recorded once as guide-fail', async () => {
     print.printGuideSheet = vi.fn().mockResolvedValueOnce({ success: false }).mockResolvedValue({ success: true });
     make();
