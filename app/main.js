@@ -167,6 +167,10 @@ else {
         let printChain = Promise.resolve();
         const printSilent = (htmlContentContent, deviceName, options) => __awaiter(void 0, void 0, void 0, function* () {
             var _a;
+            const t0 = Date.now();
+            const lap = {};
+            let last = t0;
+            const mark = (k) => { const n = Date.now(); lap[k] = n - last; last = n; };
             const id = `gd4-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
             const tmpDir = electron_1.app.getPath('temp');
             const htmlPath = path.join(tmpDir, `${id}.html`);
@@ -185,8 +189,10 @@ else {
             });
             try {
                 // A file, not a data: URL: Chromium refuses URLs over about 2 MB (many labels with QR images).
+                mark('window');
                 yield fs.promises.writeFile(htmlPath, htmlContentContent, 'utf8');
                 yield withTimeout(printWin.loadFile(htmlPath), 30000, 'loading the print page');
+                mark('load');
                 const width = (options === null || options === void 0 ? void 0 : options.width) || 2.3;
                 let height = (options === null || options === void 0 ? void 0 : options.height) || 2.3;
                 if (options === null || options === void 0 ? void 0 : options.autoHeight) {
@@ -195,16 +201,20 @@ else {
                     const px = Number(yield withTimeout(printWin.webContents.executeJavaScript('Math.ceil(document.body.getBoundingClientRect().height)'), 15000, 'measuring the page'));
                     height = Math.max(2, (Number.isFinite(px) ? px : 0) / 96);
                 }
+                // The PDF route is the one proven on the label printers. A direct webContents.print() was tried
+                // (about 0.9 s instead of 2.5 s) but reported success without anything coming out.
                 const pdfData = yield withTimeout(printWin.webContents.printToPDF({
                     pageSize: { width, height },
                     printBackground: true,
                     margins: { top: 0, bottom: 0, left: 0, right: 0 }
                 }), 30000, 'rendering the PDF');
+                mark('pdf');
                 yield fs.promises.writeFile(pdfPath, pdfData);
                 if (process.platform === 'win32') {
                     console.log(`[print-silent] sending ${pdfPath} (${pdfData.length} bytes) to ${deviceName || 'default printer'}`);
                     yield withTimeout(printerModule.print(pdfPath, { printer: deviceName || undefined }), 60000, 'sending to the printer');
                     console.log('[print-silent] spooled');
+                    mark('spool');
                 }
                 else {
                     // macOS / Linux: lp, with arguments (never a shell string built from the printer name)
@@ -223,6 +233,12 @@ else {
                 return { success: false, error: String((_a = err === null || err === void 0 ? void 0 : err.message) !== null && _a !== void 0 ? _a : err) };
             }
             finally {
+                // Timings only (no patient data) so a slow printer can be told apart from slow rendering.
+                try {
+                    const line = JSON.stringify(Object.assign({ at: new Date().toISOString(), printer: deviceName, bytes: htmlContentContent.length, totalMs: Date.now() - t0 }, lap)) + '\n';
+                    fs.promises.appendFile(path.join(electron_1.app.getPath('userData'), 'print-timings.log'), line).catch(() => { });
+                }
+                catch ( /* ignore */_b) { /* ignore */ }
                 if (!printWin.isDestroyed())
                     printWin.close();
                 // The PDF holds patient data: never leave it on disk.
