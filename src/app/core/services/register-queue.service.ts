@@ -35,6 +35,8 @@ export class RegisterQueueService {
 
   readonly offline = signal(false);
   readonly autoOn = signal(this.settings.settings().autoReceive);
+  /** First waiting prescription of the last poll (a new object each poll), or null. Read only. */
+  readonly head = signal<any | null>(null);
   readonly counts = signal<QueueCounts>({ waiting: 0, total: 0, stickers: 0 });
 
   start(): void {
@@ -73,6 +75,7 @@ export class RegisterQueueService {
     this.polling = false;
     this.rerun = false;
     this.resetAuto = true;
+    this.head.set(null);
   }
 
   setAuto(on: boolean): void {
@@ -132,6 +135,7 @@ export class RegisterQueueService {
         total,
         stickers: this.log.stickersToday(),
       });
+      this.head.set(next?.status === 200 ? next.data?.[0] ?? null : null);
       if (this.autoOn()) {
         const now = Date.now();
         const cooling = [...this.printFailures].filter(([, f]) => now - f.at < Math.min((f.n - 1) * 30_000, 300_000)).map(([id]) => id);

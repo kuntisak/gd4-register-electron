@@ -314,6 +314,10 @@
     </div>
   </section>
 
+  @if (showBadge) {
+    <app-badge-confirm-dialog (confirmed)="answerBadge($event)" (cancelled)="answerBadge(null)" />
+  }
+
   @if (showHistory) {
     <app-history-dialog [rows]="historyRows" (closed)="showHistory = false" />
   }

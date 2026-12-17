@@ -80,6 +80,14 @@ describe('RegisterQueueService', () => {
     expect(files['register-history.json'].map((e: any) => e.action)).toEqual(['guide-fail', 'guide']);
   });
 
+  it('exposes the first waiting prescription as head, and clears it on stop', async () => {
+    make();
+    await svc.refresh(); await flush();
+    expect(svc.head()).toBe(rx);
+    svc.stop();
+    expect(svc.head()).toBeNull();
+  });
+
   it('(b) the same rx on later polls is not printed again', async () => {
     make();
     for (let i = 0; i < 3; i++) { await svc.refresh(); await flush(); }

@@ -219,6 +219,58 @@ describe('RegisterController', () => {
     expect(c.flow.step).toBe('scan-basket');
   });
 
+  describe('SE-MED badge confirm', () => {
+    const badge = { userID: 'u7', userName: 'Pharmacist' };
+
+    it('asks for the badge before saving: the confirmed user saves, prints and is recorded', async () => {
+      const f = fakes();
+      f.deps.requireBadge = () => true;
+      f.deps.confirmUser = vi.fn(async () => badge);
+      await f.c.scanGuide('rx1');
+      await f.c.scanBasket('R9');
+      expect(f.deps.confirmUser).toHaveBeenCalledTimes(1);
+      expect(f.order.saveRegister.mock.calls[0][2]).toEqual(badge);
+      expect(f.print.printMedicationLabels).toHaveBeenCalledTimes(1);
+      expect(f.history.add.mock.calls.map((x: any) => [x[0].action, x[0].userID])).toEqual([['pair', 'u7'], ['sticker', 'u7']]);
+    });
+
+    it('cancelled badge scan writes and prints nothing and frees the basket scan', async () => {
+      const f = fakes();
+      f.deps.requireBadge = () => true;
+      f.deps.confirmUser = vi.fn(async () => null);
+      await f.c.scanGuide('rx1');
+      await f.c.scanBasket('R9');
+      expect(f.order.saveRegister).not.toHaveBeenCalled();
+      expect(f.print.printMedicationLabels).not.toHaveBeenCalled();
+      expect(f.c.flow.basket).toBeNull();
+      expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('สแกนบัตรผู้จัดยา'));
+    });
+
+    it('other computers are not asked', async () => {
+      const f = fakes();
+      f.deps.requireBadge = () => false;
+      f.deps.confirmUser = vi.fn(async () => badge);
+      await f.c.scanGuide('rx1');
+      await f.c.scanBasket('R9');
+      expect(f.deps.confirmUser).not.toHaveBeenCalled();
+      expect(f.order.saveRegister.mock.calls[0][2]).toEqual({ userID: 'u1', userName: 'User One' });
+    });
+
+    it('reprinting stickers also needs the badge, and a cancel prints nothing', async () => {
+      const f = fakes();
+      await f.c.scanGuide('rx1');
+      await f.c.scanBasket('R9');
+      f.print.printMedicationLabels.mockClear();
+      f.deps.requireBadge = () => true;
+      f.deps.confirmUser = vi.fn(async () => null);
+      await f.c.reprintStickers();
+      expect(f.print.printMedicationLabels).not.toHaveBeenCalled();
+      f.deps.confirmUser = vi.fn(async () => badge);
+      await f.c.reprintStickers();
+      expect(f.print.printMedicationLabels).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('a closed prescription is refused: not loaded, nothing written', async () => {
     const closed = { ...structuredClone(RX), packagemaster: [{ _id: 'a', basketid: 'R1', basketno: '1', regisdatetime: 'x', medtransferdatetime: '2026-12-15T01:00:00Z' }] };
     const { c, toast, order } = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [closed] })) } });

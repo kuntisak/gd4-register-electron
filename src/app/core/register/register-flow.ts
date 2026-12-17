@@ -58,6 +58,10 @@ export interface RegisterDeps {
   toast: { success(m: string): void; error(m: string): void };
   user(): RegisterUser | null;
   computerName(): string;
+  /** True on a computer that must confirm who prepared the drugs (SE-MED). */
+  requireBadge?(): boolean;
+  /** Asks for a badge scan; null = cancelled. */
+  confirmUser?(): Promise<RegisterUser | null>;
 }
 
 const errText = (e: any) => e?.message || String(e ?? 'unknown error');
@@ -371,12 +375,23 @@ export class RegisterController {
   /** saveRegister (one automatic retry on step 2), then stickers. */
   private async save(basket: Basket): Promise<void> {
     const rx = this.flow.rx;
-    const user = this.deps.user();
+    let user = this.deps.user();
     if (!user?.userID) {
       this.flow.basket = null;
       this.deps.toast.error('ไม่พบผู้ใช้งาน กรุณาเข้าสู่ระบบใหม่');
       return;
     }
+    if (this.deps.requireBadge?.()) {
+      const who = await this.deps.confirmUser?.();
+      if (!who?.userID) {
+        // Nothing written, nothing printed: the basket scan can be repeated.
+        this.flow.basket = null;
+        this.deps.toast.error('ยกเลิก: ต้องสแกนบัตรผู้จัดยาก่อนบันทึกตะกร้าและพิมพ์สติ๊กเกอร์');
+        return;
+      }
+      user = who;
+    }
+    const actor = user;
     const attempt = () => firstValueFrom(this.deps.order.saveRegister(rx, basket, user));
     try {
       try {
@@ -402,7 +417,7 @@ export class RegisterController {
     this.flow.markPaired();
     this.selectAll();
     this.deps.toast.success(`ใบสั่งยา ${rx.prescriptionno ?? rx._id} เข้าตะกร้า ${basket.no} แล้ว`);
-    this.record('pair', rx, basket.no);
+    this.record('pair', rx, basket.no, actor);
     this.deps.queue.addPaired?.(1);
 
     const labels = this.rows().map(drug => ({ rx, drug }));
@@ -410,7 +425,7 @@ export class RegisterController {
       const res = await this.deps.print.printMedicationLabels(labels);
       if (!res?.success) throw new Error(res?.error || 'print failed');
       this.deps.queue.addStickers(labels.length);
-      this.record('sticker', rx, basket.no);
+      this.record('sticker', rx, basket.no, actor);
     } catch (e) {
       console.error('Register sticker print error:', e);
       this.deps.toast.error(`พิมพ์สติ๊กเกอร์ไม่สำเร็จ (บันทึกตะกร้าแล้ว) กรุณาพิมพ์ซ้ำ: ${errText(e)}`);
@@ -418,10 +433,10 @@ export class RegisterController {
     void this.deps.queue.refresh();
   }
 
-  private record(action: HistoryEntry['action'], rx: any, basketNo?: number): void {
+  private record(action: HistoryEntry['action'], rx: any, basketNo?: number, by?: RegisterUser | null): void {
     const e: Omit<HistoryEntry, 'at'> = { prescriptionNo: String(rx.prescriptionno ?? rx._id), action };
     if (basketNo != null && Number.isFinite(basketNo)) e.basketNo = basketNo;
-    const uid = this.deps.user()?.userID;
+    const uid = (by ?? this.deps.user())?.userID;
     if (uid) e.userID = uid;
     try {
       this.deps.history.add(e);
@@ -543,10 +558,18 @@ export class RegisterController {
     }
     this.busy = true;
     try {
+      let by: RegisterUser | null = null;
+      if (this.deps.requireBadge?.()) {
+        by = (await this.deps.confirmUser?.()) ?? null;
+        if (!by?.userID) {
+          this.deps.toast.error('ยกเลิก: ต้องสแกนบัตรผู้จัดยาก่อนพิมพ์สติ๊กเกอร์');
+          return;
+        }
+      }
       const out = await this.deps.print.printMedicationLabels(labels);
       if (!out?.success) throw new Error(out?.error || 'print failed');
       this.deps.toast.success(`พิมพ์สติ๊กเกอร์ซ้ำ ${labels.length} ดวงแล้ว`);
-      this.record('sticker', rx, this.flow.basket?.no);
+      this.record('sticker', rx, this.flow.basket?.no, by);
     } catch (e) {
       console.error('Register reprint sticker error:', e);
       this.deps.toast.error(`พิมพ์สติ๊กเกอร์ซ้ำไม่สำเร็จ: ${errText(e)}`);

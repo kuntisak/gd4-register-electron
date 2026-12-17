@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, inject } from '@angular/core';
+import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, effect, inject, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { OrderService } from '../../core/services/order.service';
 import { PrintService } from '../../core/services/print.service';
@@ -11,12 +11,15 @@ import { SettingsService } from '../../core/services/settings.service';
 import { RegisterController } from '../../core/register/register-flow';
 import { HistoryService, HistoryEntry } from '../../core/register/history';
 import { HistoryDialogComponent } from './history-dialog.component';
+import { BadgeConfirmDialogComponent } from './badge-confirm-dialog.component';
+import { requiresBadgeConfirm } from '../../core/register/device-roles';
+import { RegisterUser } from '../../core/register/register-flow';
 import { createScanBuffer } from '../../core/register/scan-buffer';
 
 @Component({
   selector: 'app-register',
   standalone: true,
-  imports: [FormsModule, HistoryDialogComponent],
+  imports: [FormsModule, HistoryDialogComponent, BadgeConfirmDialogComponent],
   templateUrl: './register.component.html',
   styleUrl: './register.component.scss'
 })
@@ -50,7 +53,57 @@ export class RegisterComponent implements OnInit, OnDestroy {
       return u?.userID ? { userID: String(u.userID), userName: String(u.userName ?? '') } : null;
     },
     computerName: () => this.settings.computerName(),
+    requireBadge: () => this.requireBadge,
+    confirmUser: () => this.askBadge(),
   });
+
+  /** This computer has the SE-MED device: the preparing pharmacist must scan a badge. */
+  requireBadge = false;
+  showBadge = false;
+
+  constructor() {
+    // A job that arrives while auto receive is on is loaded for basket pairing, once per prescription.
+    effect(() => {
+      const rx = this.queue.head();
+      if (!rx?._id || !this.queue.autoOn()) return;
+      untracked(() => this.autoLoad(String(rx._id)));
+    });
+    // Read only: which devices belong to this computer. A failed lookup keeps the last known answer.
+    effect((onCleanup) => {
+      const name = this.settings.computerName();
+      this.settings.serverBase();
+      const sub = this.order.getDevices({ computerName: name }).subscribe({
+        next: res => { if (res?.status === 200) this.requireBadge = requiresBadgeConfirm(res.data); },
+        error: () => {},
+      });
+      onCleanup(() => sub.unsubscribe());
+    });
+  }
+  private badgeResolve: ((u: RegisterUser | null) => void) | null = null;
+
+  private autoLoaded = new Set<string>();
+
+  /** Loads the waiting job like a guide scan, only when nothing is open and never twice. */
+  private autoLoad(id: string): void {
+    const c = this.c;
+    if (this.autoLoaded.has(id) || c.busy || c.closing || this.showBadge) return;
+    if (c.flow.step !== 'scan-guide' || c.flow.rx) return;
+    this.autoLoaded.add(id);
+    void this.afterScan(c.scanGuide(id));
+  }
+
+  askBadge(): Promise<RegisterUser | null> {
+    this.badgeResolve?.(null);
+    this.showBadge = true;
+    return new Promise(resolve => { this.badgeResolve = resolve; });
+  }
+
+  answerBadge(u: RegisterUser | null): void {
+    this.showBadge = false;
+    const r = this.badgeResolve;
+    this.badgeResolve = null;
+    r?.(u);
+  }
 
   guideCode = '';
   basketCode = '';
@@ -80,6 +133,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.badgeResolve?.(null);
     if (this.tick) clearInterval(this.tick);
     this.updates.clearBusyCheck(this.busyCheck);
   }
