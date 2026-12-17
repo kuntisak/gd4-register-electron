@@ -154,29 +154,34 @@ export class RegisterQueueService {
     }
   }
 
-  private noteFailure(id: string): void {
+  private noteFailure(id: string, no: string, who: { userID?: string }): void {
     const f = this.printFailures.get(id);
     this.printFailures.set(id, { n: (f?.n ?? 0) + 1, at: Date.now() });
+    // Only the first failure of a prescription goes to the history (retries would flood it).
+    if (!f) this.history.add({ prescriptionNo: no, action: 'guide-fail', ...who });
   }
 
   private enqueuePrint(rx: any): void {
     const id = String(rx._id);
     this.inFlight.add(id);
+    const no = String(rx.prescriptionno ?? rx._id);
+    const uid = this.auth?.getUser()?.userID;
+    const who = uid ? { userID: String(uid) } : {};
     this.runner.enqueue(async () => {
       try {
         const res = await this.print.printGuideSheet(rx);
         if (res?.success) {
           this.printFailures.delete(id);
           await this.log.markPrinted(id);
-          this.history.add({ prescriptionNo: String(rx.prescriptionno ?? rx._id), action: 'guide' });
+          this.history.add({ prescriptionNo: no, action: 'guide', ...who });
         }
         else {
           console.warn('RegisterQueueService: guide sheet print failed', res?.error);
-          this.noteFailure(id);
+          this.noteFailure(id, no, who);
         }
       } catch (e) {
         console.warn('RegisterQueueService: guide sheet print failed', e);
-        this.noteFailure(id);
+        this.noteFailure(id, no, who);
       } finally {
         this.inFlight.delete(id);
       }

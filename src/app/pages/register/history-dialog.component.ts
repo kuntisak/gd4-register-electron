@@ -8,6 +8,7 @@ const ACTION_TEXT: Record<HistoryEntry['action'], string> = {
   sticker: 'พิมพ์สติ๊กเกอร์',
   close: 'ปิดงาน',
   basket: 'เปลี่ยนตะกร้า',
+  'guide-fail': 'ปริ้นใบนำทางไม่สำเร็จ',
 };
 
 /** Today's actions on this machine (newest first). */
@@ -147,6 +148,7 @@ const ACTION_TEXT: Record<HistoryEntry['action'], string> = {
       &[data-action='close'] { background: #dcfce7; color: #15803d; }
       &[data-action='pair'] { background: #fef3c7; color: #b45309; }
       &[data-action='basket'] { background: #e0f2fe; color: #0369a1; }
+      &[data-action='guide-fail'] { background: #fee2e2; color: #b91c1c; }
       &[data-action='sticker'] { background: #f3e8ff; color: #7e22ce; }
     }
     .empty { text-align: center; color: #94a3b8; padding: 32px 16px; }
