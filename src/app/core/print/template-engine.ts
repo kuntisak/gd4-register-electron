@@ -80,13 +80,14 @@ export const PRINT_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-i
  * page size before </head> so it wins over the template's own @page. A fragment
  * without <head> is wrapped in a full document.
  */
-export function wrapDocument(html: string, widthMm: number, heightMm: number | 'auto'): string {
+export function wrapDocument(html: string, widthMm: number, heightMm: number | 'auto', offsetXMm = 0): string {
   const size = heightMm === 'auto' ? '' : `size: ${widthMm}mm ${heightMm}mm; `;
   const first = `<meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${PRINT_CSP}">`;
   const fit = heightMm === 'auto'
     ? `<style>html, body { width: 100%; max-width: ${widthMm}mm; box-sizing: border-box; } .sheet { width: 100%; box-sizing: border-box; }</style>`
     : `<style>html, body { width: ${widthMm}mm; min-height: ${heightMm}mm; box-sizing: border-box; } .sheet, .label-page { width: ${widthMm}mm; height: ${heightMm}mm; max-height: ${heightMm}mm; box-sizing: border-box; }</style>`;
-  const style = `${fit}<style>@page { ${size}margin: 0; }</style>`;
+  const shift = Number.isFinite(offsetXMm) && offsetXMm !== 0 ? `<style>body { position: relative; left: ${offsetXMm}mm; }</style>` : '';
+  const style = `${fit}${shift}<style>@page { ${size}margin: 0; }</style>`;
   if (/<head\b[^>]*>/i.test(html) && /<\/head>/i.test(html)) {
     return html.replace(/<head\b[^>]*>/i, m => m + first).replace(/<\/head>/i, `${style}</head>`);
   }

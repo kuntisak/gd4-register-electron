@@ -15,6 +15,7 @@ export const LIMITS = {
   widthMm: { min: 20, max: 120 },
   heightMm: { min: 20, max: 500 },
   copies: { min: 1, max: 10 },
+  offsetXMm: { min: -20, max: 20 },
 } as const;
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -47,6 +48,7 @@ export function validateSettings(s: RegisterSettings): Record<string, string> {
     const autoOk = kind === 'guide' && t.heightMm === 'auto';
     if (!autoOk && !inRange(t.heightMm, h)) e[`${kind}.heightMm`] = `สูง ${h.min}-${h.max} มม.${kind === 'guide' ? ' หรือ auto' : ''}`;
     if (!inRange(t.copies, c) || !Number.isInteger(t.copies)) e[`${kind}.copies`] = `จำนวนสำเนา ${c.min}-${c.max}`;
+    if (t.offsetXMm != null && !inRange(t.offsetXMm, LIMITS.offsetXMm)) e[`${kind}.offsetXMm`] = `เลื่อน ${LIMITS.offsetXMm.min} ถึง ${LIMITS.offsetXMm.max} มม.`;
   }
   return e;
 }
@@ -54,7 +56,7 @@ export function validateSettings(s: RegisterSettings): Record<string, string> {
 const TITLES: Record<TemplateKind, string> = { guide: 'ใบนำทาง', sticker: 'สติกเกอร์' };
 const FIELD_LABELS: Record<string, string> = {
   serverUrl: 'Server URL', updateUrl: 'Update URL', computerName: 'ชื่อเครื่อง', pollSeconds: 'ดึงข้อมูลทุก (วินาที)',
-  widthMm: 'กว้าง (มม.)', heightMm: 'สูง (มม.)', copies: 'จำนวนสำเนา',
+  widthMm: 'กว้าง (มม.)', heightMm: 'สูง (มม.)', copies: 'จำนวนสำเนา', offsetXMm: 'เลื่อนซ้าย/ขวา (มม.)',
 };
 
 /** Human-readable list of everything that currently blocks Save. */
@@ -97,6 +99,7 @@ export function clampTemplateSettings(kind: TemplateKind, t: PrintTemplateSettin
     widthMm: clamp(t.widthMm, LIMITS.widthMm),
     heightMm: height,
     copies: clamp(Math.round(t.copies), LIMITS.copies),
+    ...(t.offsetXMm != null && Number.isFinite(t.offsetXMm) ? { offsetXMm: clamp(t.offsetXMm, LIMITS.offsetXMm) } : {}),
     template: t.template,
   };
 }

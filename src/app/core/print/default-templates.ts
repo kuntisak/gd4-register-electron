@@ -288,7 +288,7 @@ export const DEFAULT_STICKER_TEMPLATE = `<!DOCTYPE html>
 `;
 
 /**
- * Guide sheet ("ใบนำทางจัดยา"), after the user's sample sheet: 80 mm roll, height auto.
+ * Guide sheet ("ใบนำทางจัดยา"), after the user's sample sheet: 80 mm roll (XP-80C prints 72 mm of it), so the sheet is 72 mm wide, height auto.
  * Context: GuideContext (see print-context.ts).
  */
 export const DEFAULT_GUIDE_TEMPLATE = `<!DOCTYPE html>
@@ -301,9 +301,9 @@ export const DEFAULT_GUIDE_TEMPLATE = `<!DOCTYPE html>
     body {
       font-family: 'Angsana New', 'TH Sarabun New', 'Times New Roman', serif;
       font-size: 17px;
-      width: 80mm;
+      width: 72mm;
     }
-    .sheet { box-sizing: border-box; width: 80mm; padding: 4mm 4mm 3mm 4mm; }
+    .sheet { box-sizing: border-box; width: 72mm; padding: 4mm 3mm 3mm 3mm; }
     .center { text-align: center; }
     .hospital { font-size: 24px; }
     .point { font-size: 26px; font-weight: bold; }
@@ -331,7 +331,7 @@ export const DEFAULT_GUIDE_TEMPLATE = `<!DOCTYPE html>
     .footer { border-top: 1px dashed black; margin-top: 2mm; padding-top: 1mm; font-size: 15px; display: flex; justify-content: space-between; }
     .confirm { margin-top: 3mm; font-size: 18px; }
     .barcode { text-align: center; margin-top: 3mm; }
-    .barcode svg { height: 12mm; max-width: 60mm; }
+    .barcode svg { height: 10mm; max-width: 40mm; }
   </style>
 </head>
 <body>

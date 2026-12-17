@@ -77,7 +77,7 @@ export class PrintService {
         : await this.sampleStickerContext();
       // Sample stickers: one page per label line (a drug can span several), so the preview can page through them.
       const pages = kind === 'sticker' ? Math.max(1, ctx.labels?.length ?? 1) : 1;
-      return { ok: true, html: wrapDocument(sanitizeHtml(t.render(ctx)), cfg.widthMm, cfg.heightMm), pages };
+      return { ok: true, html: wrapDocument(sanitizeHtml(t.render(ctx)), cfg.widthMm, cfg.heightMm, cfg.offsetXMm), pages };
     } catch (e: any) {
       return { ok: false, error: String(e?.message ?? e) };
     }
@@ -111,7 +111,7 @@ export class PrintService {
       console.error(`[print] saved ${kind} template failed, printed with the default`, r.fallbackError);
       this.toast.error(`แม่แบบ${LABELS[kind]}ผิดพลาด พิมพ์ด้วยแม่แบบเริ่มต้นแทน: ${r.fallbackError}`, 8000);
     }
-    const html = wrapDocument(sanitizeHtml(r.html), cfg.widthMm, cfg.heightMm);
+    const html = wrapDocument(sanitizeHtml(r.html), cfg.widthMm, cfg.heightMm, cfg.offsetXMm);
     if (preview) return this.electron.ipcRenderer.invoke('print-preview', html);
 
     const options = {

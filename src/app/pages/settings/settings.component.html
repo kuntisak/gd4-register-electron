@@ -214,6 +214,14 @@
                 <input type="number" [min]="limits.copies.min" [max]="limits.copies.max" [(ngModel)]="draft[kind].copies">
                 @if (errors()[kind + '.copies']; as e) { <small class="err">{{ e }}</small> }
               </label>
+
+              <label class="field">
+                <span class="field-label">เลื่อนซ้าย/ขวา (มม.)</span>
+                <input type="number" step="0.5" [min]="limits.offsetXMm.min" [max]="limits.offsetXMm.max"
+                  [ngModel]="draft[kind].offsetXMm ?? 0" (ngModelChange)="draft[kind].offsetXMm = $event; onSizeChange(kind)">
+                <small class="hint">ค่าลบ = เลื่อนไปทางซ้าย</small>
+                @if (errors()[kind + '.offsetXMm']; as e) { <small class="err">{{ e }}</small> }
+              </label>
             </div>
           </section>
 

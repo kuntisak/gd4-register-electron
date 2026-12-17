@@ -17,12 +17,21 @@ const render = (src: string, ctx: object) => {
 };
 
 describe('print context (real generators)', () => {
-  it('guide context has a QR data URL and an SVG barcode of the prescription _id', async () => {
-    const rx = sampleRx();
+  it('guide context has a QR data URL (of _id) and an SVG barcode of the VN that scales (viewBox, no fixed size)', async () => {
+    const rx = { ...sampleRx(), vn: '671234567' };
     const ctx = await buildGuideContext(rx, NOW);
     expect(ctx.qrDataUrl).toMatch(/^data:image\/png;base64,.{100,}/);
     expect(ctx.barcodeSvg).toMatch(/^<svg[\s\S]*<rect[\s\S]*<\/svg>$/);
+    expect(ctx.barcodeSvg).toContain('viewBox="0 0 ');
+    expect(ctx.barcodeSvg).not.toMatch(/<svg[^>]* (width|height)=/);
+    expect(ctx.barcodeValue).toBe('671234567');
+  });
+
+  it('without a VN the barcode falls back to the prescription _id', async () => {
+    const rx = { ...sampleRx(), vn: '' };
+    const ctx = await buildGuideContext(rx, NOW);
     expect(ctx.barcodeValue).toBe(rx._id);
+    expect(ctx.barcodeSvg).toContain('<rect');
   });
 });
 

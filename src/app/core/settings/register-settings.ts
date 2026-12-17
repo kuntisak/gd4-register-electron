@@ -3,6 +3,8 @@ export interface PrintTemplateSettings {
   widthMm: number;
   heightMm: number | 'auto';
   copies: number;
+  /** Shifts the whole printout sideways in mm (negative = left). Absent = 0. */
+  offsetXMm?: number;
   /** Handlebars HTML; empty string = use the default template. */
   template: string;
 }
@@ -25,7 +27,7 @@ export const DEFAULT_SETTINGS: RegisterSettings = {
   pollSeconds: 10,
   autoReceive: true,
   sticker: { printer: '', widthMm: 90, heightMm: 100, copies: 1, template: '' },
-  guide: { printer: '', widthMm: 80, heightMm: 'auto', copies: 1, template: '' },
+  guide: { printer: '', widthMm: 72, heightMm: 'auto', copies: 1, template: '' },
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -65,7 +67,10 @@ function mergeTemplate(raw: unknown, d: PrintTemplateSettings): PrintTemplateSet
   const r = isObj(raw) ? raw : {};
   const copies = r['copies'];
   const height = r['heightMm'];
+  const off = r['offsetXMm'];
+  const offset = typeof off === 'number' && Number.isFinite(off) && Math.abs(off) <= 20 ? { offsetXMm: off } : {};
   return {
+    ...offset,
     printer: str(r['printer'], d.printer),
     widthMm: posNum(r['widthMm'], d.widthMm, 120),
     heightMm: height === 'auto' ? 'auto' : typeof height === 'number' && Number.isFinite(height) && height > 0 ? Math.min(height, 500) : d.heightMm,

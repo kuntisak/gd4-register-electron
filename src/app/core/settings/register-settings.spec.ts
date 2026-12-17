@@ -13,7 +13,7 @@ describe('mergeWithDefaults', () => {
     expect(DEFAULT_SETTINGS.pollSeconds).toBe(10);
     expect(DEFAULT_SETTINGS.autoReceive).toBe(true);
     expect(DEFAULT_SETTINGS.sticker).toEqual({ printer: '', widthMm: 90, heightMm: 100, copies: 1, template: '' });
-    expect(DEFAULT_SETTINGS.guide).toEqual({ printer: '', widthMm: 80, heightMm: 'auto', copies: 1, template: '' });
+    expect(DEFAULT_SETTINGS.guide).toEqual({ printer: '', widthMm: 72, heightMm: 'auto', copies: 1, template: '' });
   });
 
   it('deep merges partial input and keeps other defaults', () => {
@@ -79,6 +79,15 @@ describe('resolveComputerName', () => {
     expect(resolveComputerName('', () => { throw new Error('no os'); })).toBe('UNKNOWN');
     expect(resolveComputerName('', () => '')).toBe('UNKNOWN');
     expect(resolveComputerName('', () => undefined)).toBe('UNKNOWN');
+  });
+});
+
+describe('offsetXMm', () => {
+  it('is kept when sane, dropped when absurd or not a number', () => {
+    expect(mergeWithDefaults({ guide: { offsetXMm: -3 } }).guide.offsetXMm).toBe(-3);
+    expect(mergeWithDefaults({ guide: { offsetXMm: 99 } }).guide.offsetXMm).toBeUndefined();
+    expect(mergeWithDefaults({ guide: { offsetXMm: 'x' } }).guide.offsetXMm).toBeUndefined();
+    expect(mergeWithDefaults({}).guide.offsetXMm).toBeUndefined();
   });
 });
 

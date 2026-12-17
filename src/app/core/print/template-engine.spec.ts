@@ -92,6 +92,13 @@ describe('getEffectiveTemplate / renderWithFallback / wrapDocument', () => {
     expect(html).toBe('<p>v</p><img src=x>');
   });
 
+  it('wrapDocument shifts the page sideways only when an offset is set', () => {
+    const none = wrapDocument('<html><head></head><body>b</body></html>', 72, 'auto');
+    expect(none).not.toContain('left:');
+    const left = wrapDocument('<html><head></head><body>b</body></html>', 72, 'auto', -3);
+    expect(left).toContain('body { position: relative; left: -3mm; }');
+  });
+
   it('wrapDocument adds @page size before </head> or wraps a fragment', () => {
     expect(wrapDocument('<html><head></head><body>b</body></html>', 90, 100)).toContain('<style>@page { size: 90mm 100mm; margin: 0; }</style></head>');
     const w = wrapDocument('<p>b</p>', 80, 'auto');

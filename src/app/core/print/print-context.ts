@@ -12,8 +12,17 @@ export const codeImages = {
   /** Code128 as an inline <svg> string (no canvas). */
   barcode: (text: string): string => {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    JsBarcode(svg, text, { format: 'CODE128', displayValue: false, margin: 0, height: 40, width: 1.6 });
+    JsBarcode(svg, text, { format: 'CODE128', displayValue: false, margin: 0, height: 40, width: 2 });
     svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    // Scale with the CSS box instead of a fixed pixel width: a fixed width that is wider than the
+    // box is cut off (bars lost, unreadable), a viewBox shrinks the whole code evenly.
+    const w = svg.getAttribute('width');
+    const h = svg.getAttribute('height');
+    if (w && h) {
+      svg.setAttribute('viewBox', `0 0 ${parseFloat(w)} ${parseFloat(h)}`);
+      svg.removeAttribute('width');
+      svg.removeAttribute('height');
+    }
     return svg.outerHTML;
   },
 };
@@ -148,10 +157,12 @@ export async function buildGuideContext(rx: any, now: Date = new Date()): Promis
     .join(' || ');
   const zones = [...new Set(drugs.map(d => d.shelfzone).filter(Boolean))];
   const id = s(rx._id ?? rx.itemidentify);
+  // The printed barcode carries the VN (short, scans well); the QR keeps the prescription _id.
+  const barcodeValue = s(rx.vn).trim() || id;
   let barcodeSvg = '';
-  if (id) {
+  if (barcodeValue) {
     try {
-      barcodeSvg = codeImages.barcode(id);
+      barcodeSvg = codeImages.barcode(barcodeValue);
     } catch (err) {
       console.warn('Failed to generate guide barcode', err);
     }
@@ -182,7 +193,7 @@ export async function buildGuideContext(rx: any, now: Date = new Date()): Promis
     pageNo: 1,
     pageCount: 1,
     qrDataUrl: await qrOrEmpty(id, 'guide sheet'),
-    barcodeValue: id,
+    barcodeValue,
     barcodeSvg,
     drugs,
     rx,
