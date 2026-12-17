@@ -122,8 +122,12 @@
   "deploy": {
     "register": {
       "targetDeployPath": "\\\\172.16.11.4\\install\\register",
-      "publisherURL": "http://172.16.11.4/register"
-    }
+      "publisherURL": "http://172.16.11.4/register",
+      "version": "2.0.0",
+      "build": "2026-12-17T09:18:27.063Z"
+    },
+    "version": "2.0.0",
+    "build": "2026-12-17T09:17:11.721Z"
   },
   "build": {
     "appId": "com.gd4.register",
