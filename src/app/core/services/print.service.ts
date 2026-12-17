@@ -10,6 +10,11 @@ import { sanitizeHtml } from '../print/sanitize';
 import { sampleRx, stickerMultiline } from '../print/__fixtures__/sample-rx';
 
 type PrintResult = { success: boolean; error?: string };
+/** Labels already rendered to a PDF, waiting to be sent. */
+export interface PreparedPrint {
+  send(): Promise<PrintResult & { expired?: boolean }>;
+  discard(): void;
+}
 type Kind = 'guide' | 'sticker';
 
 const DEFAULTS: Record<Kind, string> = { guide: DEFAULT_GUIDE_TEMPLATE, sticker: DEFAULT_STICKER_TEMPLATE };
@@ -101,24 +106,61 @@ export class PrintService {
     return buildStickerDocumentContext(await Promise.all(stickerLines(drug).map((l: any) => buildStickerContext(rx, drug, l))));
   }
 
-  private async renderAndPrint(kind: Kind, cfg: PrintTemplateSettings, ctx: object, printerName: string, preview: boolean): Promise<PrintResult> {
+  /** The final print document and page options, or the error to report. */
+  private buildDocument(kind: Kind, cfg: PrintTemplateSettings, ctx: object): { ok: true; html: string; options: { width: number; height: number; autoHeight: boolean } } | { ok: false; error: string } {
     const r = renderWithFallback(getEffectiveTemplate(cfg, DEFAULTS[kind]), DEFAULTS[kind], ctx);
     if (!r.ok) {
       console.error(`[print] default ${kind} template failed`, r.error);
-      return { success: false, error: r.error };
+      return { ok: false, error: r.error };
     }
     if (r.fallbackError) {
       console.error(`[print] saved ${kind} template failed, printed with the default`, r.fallbackError);
       this.toast.error(`แม่แบบ${LABELS[kind]}ผิดพลาด พิมพ์ด้วยแม่แบบเริ่มต้นแทน: ${r.fallbackError}`, 8000);
     }
-    const html = wrapDocument(sanitizeHtml(r.html), cfg.widthMm, cfg.heightMm, cfg.offsetXMm);
+    return {
+      ok: true,
+      html: wrapDocument(sanitizeHtml(r.html), cfg.widthMm, cfg.heightMm, cfg.offsetXMm),
+      options: {
+        width: cfg.widthMm / 25.4,
+        height: cfg.heightMm === 'auto' ? 0 : cfg.heightMm / 25.4,
+        autoHeight: cfg.heightMm === 'auto',
+      },
+    };
+  }
+
+  /**
+   * Renders the labels to a PDF now (while the caller does something else) and returns a handle to send
+   * it later. null = not possible here; the caller then prints normally. send() reports `expired` when the
+   * PDF is gone, and nothing was printed in that case.
+   */
+  async prepareMedicationLabels(labels: { rx: any; drug: any }[], printerName: string = ''): Promise<PreparedPrint | null> {
+    if (!this.electron.isElectron || labels.length === 0) return null;
+    try {
+      const cfg = this.settings.settings().sticker;
+      const pages = await Promise.all(labels.flatMap(({ rx, drug }) =>
+        stickerLines(drug).map((line: any) => buildStickerContext(rx, drug, line))));
+      const doc = this.buildDocument('sticker', cfg, buildStickerDocumentContext(pages));
+      if (!doc.ok) return null;
+      const res = await this.electron.ipcRenderer.invoke('print-prepare', doc.html, doc.options);
+      if (!res?.success || !res.token) return null;
+      const token = String(res.token);
+      const printer = printerName || cfg.printer;
+      return {
+        send: async () => (await this.electron.ipcRenderer.invoke('print-send', token, printer, Math.max(1, cfg.copies))) as PrintResult & { expired?: boolean },
+        discard: () => { void this.electron.ipcRenderer.invoke('print-discard', token).catch(() => {}); },
+      };
+    } catch (e) {
+      console.warn('[print] prepare failed, printing normally', e);
+      return null;
+    }
+  }
+
+  private async renderAndPrint(kind: Kind, cfg: PrintTemplateSettings, ctx: object, printerName: string, preview: boolean): Promise<PrintResult> {
+    const doc = this.buildDocument(kind, cfg, ctx);
+    if (!doc.ok) return { success: false, error: doc.error };
+    const { html, options } = doc;
     if (preview) return this.electron.ipcRenderer.invoke('print-preview', html);
 
-    const options = {
-      width: cfg.widthMm / 25.4,
-      height: cfg.heightMm === 'auto' ? 0 : cfg.heightMm / 25.4,
-      autoHeight: cfg.heightMm === 'auto',
-    };
     let result: PrintResult = { success: true };
     for (let i = 0; i < Math.max(1, cfg.copies); i++) {
       result = await this.electron.ipcRenderer.invoke('print-silent', html, printerName, options);

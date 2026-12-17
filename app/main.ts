@@ -165,11 +165,16 @@ if (!gotTheLock) {
     // One print at a time: the auto guide-sheet queue, sticker printing and "ทดสอบพิมพ์" can overlap.
     let printChain: Promise<unknown> = Promise.resolve();
 
-    const printSilent = async (htmlContentContent: string, deviceName: string, options?: { width: number; height: number; autoHeight?: boolean }) => {
-      const t0 = Date.now();
-      const lap: Record<string, number> = {};
-      let last = t0;
-      const mark = (k: string) => { const n = Date.now(); lap[k] = n - last; last = n; };
+    type PrintOptions = { width: number; height: number; autoHeight?: boolean };
+    const logTimings = (extra: Record<string, unknown>) => {
+      // Timings only (no patient data) so a slow printer can be told apart from slow rendering.
+      try {
+        fs.promises.appendFile(path.join(app.getPath('userData'), 'print-timings.log'), JSON.stringify({ at: new Date().toISOString(), ...extra }) + '\n').catch(() => {});
+      } catch { /* ignore */ }
+    };
+
+    /** Renders the HTML to a PDF file in the temp folder and returns its path (the caller deletes it). */
+    const renderPdf = async (html: string, options: PrintOptions | undefined, mark: (k: string) => void): Promise<string> => {
       const id = `gd4-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const tmpDir = app.getPath('temp');
       const htmlPath = path.join(tmpDir, `${id}.html`);
@@ -187,9 +192,9 @@ if (!gotTheLock) {
         }
       });
       try {
-        // A file, not a data: URL: Chromium refuses URLs over about 2 MB (many labels with QR images).
         mark('window');
-        await fs.promises.writeFile(htmlPath, htmlContentContent, 'utf8');
+        // A file, not a data: URL: Chromium refuses URLs over about 2 MB (many labels with QR images).
+        await fs.promises.writeFile(htmlPath, html, 'utf8');
         await withTimeout(printWin.loadFile(htmlPath), 30000, 'loading the print page');
         mark('load');
 
@@ -210,45 +215,118 @@ if (!gotTheLock) {
         }), 30000, 'rendering the PDF');
         mark('pdf');
         await fs.promises.writeFile(pdfPath, pdfData);
+        return pdfPath;
+      } catch (err) {
+        fs.promises.unlink(pdfPath).catch(() => {});
+        throw err;
+      } finally {
+        if (!printWin.isDestroyed()) printWin.close();
+        fs.promises.unlink(htmlPath).catch(() => {});
+      }
+    };
 
-        if (process.platform === 'win32') {
-          console.log(`[print-silent] sending ${pdfPath} (${pdfData.length} bytes) to ${deviceName || 'default printer'}`);
-          await withTimeout(printerModule.print(pdfPath, { printer: deviceName || undefined }), 60000, 'sending to the printer');
-          console.log('[print-silent] spooled');
-          mark('spool');
-        } else {
-          // macOS / Linux: lp, with arguments (never a shell string built from the printer name)
-          const wMm = options ? Math.round(options.width * 25.4) : 60;
-          const hMm = options ? Math.round(options.height * 25.4) : 58;
-          const lpArgs = [...(deviceName ? ['-d', deviceName] : []), '-o', `media=Custom.${wMm}x${hMm}mm`, pdfPath];
-          await new Promise<void>((res, rej) => {
-            execFile('lp', lpArgs, (error) => (error ? rej(error) : res()));
-          });
-        }
+    /** Sends a PDF file to the printer. */
+    const spoolPdf = async (pdfPath: string, deviceName: string, options: PrintOptions | undefined): Promise<void> => {
+      if (process.platform === 'win32') {
+        console.log(`[print-silent] sending ${pdfPath} to ${deviceName || 'default printer'}`);
+        await withTimeout(printerModule.print(pdfPath, { printer: deviceName || undefined }), 60000, 'sending to the printer');
+        console.log('[print-silent] spooled');
+      } else {
+        // macOS / Linux: lp, with arguments (never a shell string built from the printer name)
+        const wMm = options ? Math.round(options.width * 25.4) : 60;
+        const hMm = options ? Math.round(options.height * 25.4) : 58;
+        const lpArgs = [...(deviceName ? ['-d', deviceName] : []), '-o', `media=Custom.${wMm}x${hMm}mm`, pdfPath];
+        await new Promise<void>((res, rej) => {
+          execFile('lp', lpArgs, (error) => (error ? rej(error) : res()));
+        });
+      }
+    };
+
+    const stopwatch = () => {
+      const t0 = Date.now();
+      const lap: Record<string, number> = {};
+      let last = t0;
+      return { lap, mark: (k: string) => { const n = Date.now(); lap[k] = n - last; last = n; }, total: () => Date.now() - t0 };
+    };
+
+    const printSilent = async (htmlContentContent: string, deviceName: string, options?: PrintOptions) => {
+      const sw = stopwatch();
+      let pdfPath = '';
+      try {
+        pdfPath = await renderPdf(htmlContentContent, options, sw.mark);
+        await spoolPdf(pdfPath, deviceName, options);
+        sw.mark('spool');
         return { success: true };
       } catch (err: any) {
         console.error('Print error:', err);
         // A plain string: an Error object may not be cloneable over IPC.
         return { success: false, error: String(err?.message ?? err) };
       } finally {
-        // Timings only (no patient data) so a slow printer can be told apart from slow rendering.
-        try {
-          const line = JSON.stringify({ at: new Date().toISOString(), printer: deviceName, bytes: htmlContentContent.length, totalMs: Date.now() - t0, ...lap }) + '\n';
-          fs.promises.appendFile(path.join(app.getPath('userData'), 'print-timings.log'), line).catch(() => {});
-        } catch { /* ignore */ }
-        if (!printWin.isDestroyed()) printWin.close();
+        logTimings({ printer: deviceName, bytes: htmlContentContent.length, totalMs: sw.total(), ...sw.lap });
         // The PDF holds patient data: never leave it on disk.
-        fs.promises.unlink(htmlPath).catch(() => {});
-        fs.promises.unlink(pdfPath).catch(() => {});
+        if (pdfPath) fs.promises.unlink(pdfPath).catch(() => {});
       }
     };
 
-    ipcMain.handle('print-silent', (_event, htmlContentContent: string, deviceName = '', options?: { width: number; height: number; autoHeight?: boolean }) => {
+    // Sticker PDFs rendered ahead of time (while the basket is being saved) and sent afterwards.
+    const prepared = new Map<string, { pdfPath: string; options?: PrintOptions; timer: ReturnType<typeof setTimeout> }>();
+    const dropPrepared = (token: string) => {
+      const p = prepared.get(token);
+      if (!p) return;
+      clearTimeout(p.timer);
+      prepared.delete(token);
+      fs.promises.unlink(p.pdfPath).catch(() => {});
+    };
+    app.on('before-quit', () => { for (const t of [...prepared.keys()]) dropPrepared(t); });
+
+    ipcMain.handle('print-silent', (_event, htmlContentContent: string, deviceName = '', options?: PrintOptions) => {
       if (!win) return { success: false, error: 'Main window not available' };
       const job = printChain.then(() => printSilent(htmlContentContent, deviceName, options));
       printChain = job.catch(() => {});
       return job;
     });
+
+    ipcMain.handle('print-prepare', async (_event, html: string, options?: PrintOptions) => {
+      if (!win) return { success: false, error: 'Main window not available' };
+      const sw = stopwatch();
+      try {
+        const pdfPath = await renderPdf(html, options, sw.mark);
+        const token = `p${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        // Not sent within 3 minutes (the save failed, the user left): delete it, it holds patient data.
+        const timer = setTimeout(() => dropPrepared(token), 180000);
+        prepared.set(token, { pdfPath, options, timer });
+        logTimings({ kind: 'prepare', totalMs: sw.total(), ...sw.lap });
+        return { success: true, token };
+      } catch (err: any) {
+        console.error('Print prepare error:', err);
+        return { success: false, error: String(err?.message ?? err) };
+      }
+    });
+
+    ipcMain.handle('print-send', (_event, token: string, deviceName = '', copies = 1) => {
+      const job = printChain.then(async () => {
+        const p = prepared.get(token);
+        if (!p) return { success: false, expired: true, error: 'prepared print is gone' };
+        const sw = stopwatch();
+        try {
+          for (let i = 0; i < Math.max(1, Math.min(Number(copies) || 1, 10)); i++) {
+            await spoolPdf(p.pdfPath, deviceName, p.options);
+          }
+          sw.mark('spool');
+          return { success: true };
+        } catch (err: any) {
+          console.error('Print error:', err);
+          return { success: false, error: String(err?.message ?? err) };
+        } finally {
+          logTimings({ kind: 'send', printer: deviceName, totalMs: sw.total(), ...sw.lap });
+          dropPrepared(token);
+        }
+      });
+      printChain = job.catch(() => {});
+      return job;
+    });
+
+    ipcMain.handle('print-discard', (_event, token: string) => { dropPrepared(String(token)); return true; });
 
     ipcMain.handle('print-preview', async (event, htmlContentContent: string) => {
       if (!win) return { success: false, error: 'Main window not available' };

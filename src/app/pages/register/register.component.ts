@@ -43,6 +43,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
     order: this.order,
     print: {
       printMedicationLabels: labels => this.print.printMedicationLabels(labels),
+      prepareMedicationLabels: labels => this.print.prepareMedicationLabels(labels),
       printGuideSheet: rx => this.print.printGuideSheet(rx),
     },
     history: this.history,
