@@ -35,8 +35,11 @@ async function updateVersion() {
       }
     }
 
-    // 2. Increment patch version
-    const nextVersion = semver.inc(currentVersion, 'patch');
+    // 2. Increment patch version (--keep-version: release exactly the version in package.json)
+    const keep = process.argv.includes('--keep-version');
+    if (keep && !semver.valid(pkg.version)) throw new Error(`invalid version ${pkg.version}`);
+    const nextVersion = keep ? pkg.version : semver.inc(currentVersion, 'patch');
+    if (keep) console.log(`📌 Keeping version ${nextVersion}`);
     pkg.version = nextVersion;
 
     // 3. Update build date and deploy info

@@ -42,6 +42,7 @@
     "electron:build:win": "npm run web:prod && electron-builder build --win --publish=never",
     "electron:build:windev": "npm run web:dev && electron-builder build --win --publish=never",
     "deploy:winapp:register": "node scripts/version-update.js register && npm run electron:build:win && node deploy-winapp.js register",
+    "deploy:winapp:register:keep": "node scripts/version-update.js register --keep-version && npm run electron:build:win && node deploy-winapp.js register",
     "test": "ng test --watch=false",
     "test:watch": "ng test",
     "lint": "ng lint",
