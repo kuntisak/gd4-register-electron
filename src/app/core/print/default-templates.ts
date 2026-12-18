@@ -300,34 +300,34 @@ export const DEFAULT_GUIDE_TEMPLATE = `<!DOCTYPE html>
     html, body { margin: 0; padding: 0; background: white; color: black; }
     body {
       font-family: 'Angsana New', 'TH Sarabun New', 'Times New Roman', serif;
-      font-size: 17px;
+      font-size: 20px;
       width: 72mm;
     }
     .sheet { box-sizing: border-box; width: 72mm; padding: 4mm 3mm 3mm 3mm; }
     .center { text-align: center; }
-    .hospital { font-size: 24px; }
-    .point { font-size: 26px; font-weight: bold; }
-    .outtype { font-size: 24px; font-weight: bold; }
-    .gentime { font-size: 30px; font-weight: bold; margin-top: 4mm; }
-    .page { font-size: 13px; }
+    .hospital { font-size: 32px; font-weight: bold; }
+    .point { font-size: 30px; font-weight: bold; }
+    .outtype { font-size: 28px; font-weight: bold; }
+    .gentime { font-size: 32px; font-weight: bold; }
+    .page { font-size: 16px; }
     .qr-row { display: flex; justify-content: space-between; align-items: flex-start; }
     .qr-row img { width: 24mm; height: 24mm; margin-left: 4mm; }
     .qr-right { text-align: right; font-weight: bold; }
-    .express { font-size: 22px; min-height: 22px; }
-    .vn { font-size: 24px; margin-top: 3mm; }
+    .express { font-size: 24px; min-height: 22px; }
+    .vn { font-size: 28px; margin-top: 3mm; }
     .info { margin-top: 4mm; line-height: 1.35; }
     .info b { font-weight: bold; }
     .two { display: flex; }
     .two > span:first-child { width: 55%; }
-    .lab { font-size: 15px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 8mm; }
+    .lab { font-size: 18px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 2mm; }
     thead th { font-weight: bold; text-align: left; padding: 1mm 0 3mm 0; border-bottom: 1.5px solid black; }
     thead tr.gap td { height: 5mm; border-bottom: 1.5px solid black; }
     td { vertical-align: top; padding-top: 2mm; }
     .loc { width: 17mm; font-weight: bold; }
     .name { font-weight: bold; word-break: break-word; }
     .amt { width: 17mm; text-align: right; font-weight: bold; white-space: nowrap; }
-    .usage { font-size: 14px; padding: 1mm 0 2mm 0; }
+    .usage { font-size: 18px; padding: 1mm 0 2mm 0; }
     .footer { border-top: 1px dashed black; margin-top: 2mm; padding-top: 1mm; font-size: 15px; display: flex; justify-content: space-between; }
     .confirm { margin-top: 3mm; font-size: 18px; }
     .barcode { text-align: center; margin-top: 3mm; }
