@@ -70,6 +70,8 @@ export interface RegisterDeps {
   requireBadge?(): boolean;
   /** Once the stickers have printed, the screen is released for the next prescription (nothing is closed on the server). */
   nextAfterPrint?(): boolean;
+  /** Stickers are printed after pairing (SE-MED only). Absent = yes. Off: the basket is saved and the screen goes back to waiting for work. */
+  printStickers?(): boolean;
   /** Asks for a badge scan; null = cancelled. */
   confirmUser?(): Promise<RegisterUser | null>;
 }
@@ -448,8 +450,9 @@ export class RegisterController {
       return;
     }
     // Render the stickers while the basket is being saved (nothing on a sticker depends on the basket).
+    const stickers = this.deps.printStickers?.() ?? true;
     const early = this.rows().map(drug => ({ rx, drug }));
-    const prep = this.deps.print.prepareMedicationLabels?.(early).catch(() => null) ?? null;
+    const prep = stickers ? this.deps.print.prepareMedicationLabels?.(early).catch(() => null) ?? null : null;
     const dropPrep = () => { void prep?.then(p => p?.discard()); };
     const attempt = () => firstValueFrom(this.deps.order.saveRegister(rx, basket, user));
     try {
@@ -486,6 +489,11 @@ export class RegisterController {
     this.record('pair', rx, basket.no, actor);
     this.deps.queue.addPaired?.(1);
 
+    if (!stickers) {
+      if (this.deps.nextAfterPrint?.()) this.releaseScreen();
+      void this.deps.queue.refresh();
+      return;
+    }
     const labels = this.rows().map(drug => ({ rx, drug }));
     try {
       let res: { success: boolean; error?: string; expired?: boolean } | undefined;

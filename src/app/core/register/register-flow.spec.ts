@@ -316,6 +316,24 @@ describe('RegisterController', () => {
     });
   });
 
+  describe('zones without stickers (not SE-MED)', () => {
+    it('basket saved, nothing printed, back to waiting for work', async () => {
+      const f = fakes();
+      f.deps.nextAfterPrint = () => true;
+      f.deps.printStickers = () => false;
+      f.deps.print.prepareMedicationLabels = vi.fn(async () => null);
+      await f.c.scanGuide('rx1');
+      await f.c.scanBasket('R9');
+      expect(f.order.saveRegister).toHaveBeenCalledTimes(1);
+      expect(f.print.printMedicationLabels).not.toHaveBeenCalled();
+      expect(f.print.prepareMedicationLabels).not.toHaveBeenCalled();
+      expect(f.order.closeJob).not.toHaveBeenCalled();
+      expect(f.c.flow.rx).toBeNull();
+      expect(f.history.add.mock.calls.map((x: any) => x[0].action)).toEqual(['pair']);
+      expect(f.queue.refresh).toHaveBeenCalled();
+    });
+  });
+
   describe('ปิดงาน without preparing', () => {
     it('closes a loaded prescription that has no basket yet', async () => {
       const f = fakes();

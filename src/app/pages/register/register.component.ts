@@ -60,6 +60,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
     computerName: () => this.settings.computerName(),
     requireBadge: () => this.requireBadge,
     nextAfterPrint: () => true,
+    printStickers: () => this.requireBadge,
     confirmUser: () => this.askBadge(),
   });
 
