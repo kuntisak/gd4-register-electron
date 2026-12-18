@@ -1,6 +1,6 @@
 {
   "name": "gd4-register-electron",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "description": "GD4 Register by electron",
   "author": {
     "name": "nattapong charoenpolnapachai",
@@ -124,11 +124,11 @@
     "register": {
       "targetDeployPath": "\\\\172.16.11.4\\install\\register",
       "publisherURL": "http://172.16.11.4/register",
-      "version": "2.0.3",
-      "build": "2026-12-18T08:36:01.768Z"
+      "version": "2.0.4",
+      "build": "2026-12-18T09:14:21.440Z"
     },
-    "version": "2.0.3",
-    "build": "2026-12-18T08:32:34.344Z"
+    "version": "2.0.4",
+    "build": "2026-12-18T09:12:56.681Z"
   },
   "build": {
     "appId": "com.gd4.register",
