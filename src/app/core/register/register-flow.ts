@@ -31,6 +31,11 @@ export class RegisterFlow {
     return this.step === 'ready-to-close' && !!this.rx?._id;
   }
 
+  /** ปิดงาน without preparing: a loaded prescription that has no basket yet. */
+  canDiscard(): boolean {
+    return this.step === 'scan-basket' && !!this.rx?._id;
+  }
+
   reset(): void {
     this.step = 'scan-guide';
     this.rx = null;
@@ -63,8 +68,8 @@ export interface RegisterDeps {
   computerName(): string;
   /** True on a computer that must confirm who prepared the drugs (SE-MED). */
   requireBadge?(): boolean;
-  /** Close the job (orderendjob) by itself once the stickers have printed. Off = the operator presses ปิดงาน. */
-  autoClose?(): boolean;
+  /** Once the stickers have printed, the screen is released for the next prescription (nothing is closed on the server). */
+  nextAfterPrint?(): boolean;
   /** Asks for a badge scan; null = cancelled. */
   confirmUser?(): Promise<RegisterUser | null>;
 }
@@ -497,7 +502,7 @@ export class RegisterController {
       this.record('sticker', rx, basket.no, actor);
       await this.markSeMedJobs(rx, actor);
       // Printed: nothing is left to do for this prescription, so it is closed and the next one can load.
-      if (this.deps.autoClose?.()) await this.finishClose(actor);
+      if (this.deps.nextAfterPrint?.()) this.releaseScreen();
     } catch (e) {
       console.error('Register sticker print error:', e);
       this.deps.toast.error(`พิมพ์สติ๊กเกอร์ไม่สำเร็จ (บันทึกตะกร้าแล้ว) กรุณาพิมพ์ซ้ำ: ${errText(e)}`);
@@ -673,8 +678,20 @@ export class RegisterController {
     }
   }
 
+  /** Whether ปิดงาน may be pressed: after pairing (stickers failed) or for a job the operator will not prepare. */
+  canCloseNow(): boolean {
+    return (this.flow.canClose() || (this.flow.canDiscard() && !this.pendingBasket)) && !this.closing && !this.busy;
+  }
+
+  /** Pairing and stickers are done: the next prescription can come. The job itself stays open on the server. */
+  private releaseScreen(): void {
+    this.flow.reset();
+    this.clearReprint();
+    this.checked = new Set();
+  }
+
   async close(): Promise<boolean> {
-    if (this.closing || this.busy || !this.flow.canClose()) return false;
+    if (this.closing || this.busy || !this.canCloseNow()) return false;
     const user = this.deps.user();
     if (!user?.userID) {
       this.deps.toast.error('ไม่พบผู้ใช้งาน กรุณาเข้าสู่ระบบใหม่');
@@ -685,7 +702,7 @@ export class RegisterController {
 
   /** orderendjob for the loaded prescription (caller has checked canClose and the user). */
   private async finishClose(user: RegisterUser): Promise<boolean> {
-    if (this.closing || !this.flow.canClose()) return false;
+    if (this.closing || !(this.flow.canClose() || this.flow.canDiscard())) return false;
     this.closing = true;
     try {
       const rx = this.flow.rx;

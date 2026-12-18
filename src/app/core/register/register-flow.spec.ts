@@ -294,33 +294,49 @@ describe('RegisterController', () => {
     });
   });
 
-  describe('auto close', () => {
-    it('closes the job after the stickers printed and frees the screen for the next one', async () => {
+  describe('next order after the stickers', () => {
+    it('frees the screen for the next prescription and closes nothing on the server', async () => {
       const f = fakes();
-      f.deps.autoClose = () => true;
-      await f.c.scanGuide('rx1');
-      await f.c.scanBasket('R9');
-      expect(f.order.closeJob).toHaveBeenCalledWith('rx1', { userID: 'u1', userName: 'User One' });
-      expect(f.c.flow.step).toBe('scan-guide');
-      expect(f.c.flow.rx).toBeNull();
-    });
-
-    it('does not close when the stickers failed to print', async () => {
-      const f = fakes({ print: { printMedicationLabels: vi.fn(async () => ({ success: false, error: 'x' })) } });
-      f.deps.autoClose = () => true;
+      f.deps.nextAfterPrint = () => true;
       await f.c.scanGuide('rx1');
       await f.c.scanBasket('R9');
       expect(f.order.closeJob).not.toHaveBeenCalled();
-      expect(f.c.flow.step).toBe('ready-to-close');
+      expect(f.c.flow.step).toBe('scan-guide');
+      expect(f.c.flow.rx).toBeNull();
+      expect(f.history.add.mock.calls.map((x: any) => x[0].action)).toEqual(['pair', 'sticker']);
     });
 
-    it('a failed close leaves the job ready for the manual button', async () => {
-      const f = fakes({ order: { closeJob: vi.fn(() => of({ status: 400, data: 'bad' })) } });
-      f.deps.autoClose = () => true;
+    it('stays on the prescription when the stickers failed to print', async () => {
+      const f = fakes({ print: { printMedicationLabels: vi.fn(async () => ({ success: false, error: 'x' })) } });
+      f.deps.nextAfterPrint = () => true;
       await f.c.scanGuide('rx1');
       await f.c.scanBasket('R9');
       expect(f.c.flow.step).toBe('ready-to-close');
-      expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('ปิดงานไม่สำเร็จ'));
+      expect(f.c.flow.rx?._id).toBe('rx1');
+    });
+  });
+
+  describe('ปิดงาน without preparing', () => {
+    it('closes a loaded prescription that has no basket yet', async () => {
+      const f = fakes();
+      await f.c.scanGuide('rx1');
+      expect(f.c.canCloseNow()).toBe(true);
+      expect(await f.c.close()).toBe(true);
+      expect(f.order.closeJob).toHaveBeenCalledWith('rx1', { userID: 'u1', userName: 'User One' });
+      expect(f.c.flow.step).toBe('scan-guide');
+    });
+
+    it('nothing loaded: nothing to close', async () => {
+      const f = fakes();
+      expect(f.c.canCloseNow()).toBe(false);
+      expect(await f.c.close()).toBe(false);
+    });
+
+    it('a half-saved pairing (retry pending) cannot be closed away', async () => {
+      const f = fakes({ order: { saveRegister: vi.fn(() => throwError(() => new RegisterSaveError('x', 2))) } });
+      await f.c.scanGuide('rx1');
+      await f.c.scanBasket('R9');
+      expect(f.c.canCloseNow()).toBe(false);
     });
   });
 

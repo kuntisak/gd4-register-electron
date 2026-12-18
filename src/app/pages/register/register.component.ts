@@ -59,8 +59,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
     },
     computerName: () => this.settings.computerName(),
     requireBadge: () => this.requireBadge,
-    // Closing (orderendjob) is the operator's button: it is not done by the program.
-    autoClose: () => false,
+    nextAfterPrint: () => true,
     confirmUser: () => this.askBadge(),
   });
 
@@ -170,6 +169,12 @@ export class RegisterComponent implements OnInit, OnDestroy {
   }
 
   async close(): Promise<void> {
+    if (!this.c.canCloseNow()) return;
+    const no = this.c.flow.rx?.prescriptionno ?? this.c.flow.rx?._id;
+    const msg = this.c.flow.canClose()
+      ? `ปิดงานใบสั่งยา ${no} ?`
+      : `ปิดงานใบสั่งยา ${no} โดยไม่จัดยา ?\nใบนี้จะถูกปิดและไม่ถูกจับคู่ตะกร้า`;
+    if (!window.confirm(msg)) return;
     if (await this.c.close()) {
       this.guideCode = '';
       this.basketCode = '';

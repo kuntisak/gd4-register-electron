@@ -7,7 +7,7 @@
         <span>{{ queue.autoOn() ? 'กำลังรับ Auto (กดเพื่อหยุด)' : 'เริ่มรับ Auto' }}</span>
       </button>
 
-      <button type="button" class="btn close-job" (click)="close()" [disabled]="!c.flow.canClose() || c.closing || c.busy">
+      <button type="button" class="btn close-job" (click)="close()" [disabled]="!c.canCloseNow()">
         <i class="fas fa-check-circle" aria-hidden="true"></i>
         <span>{{ c.closing ? 'กำลังปิดงาน...' : 'ปิดงาน' }}</span>
       </button>
