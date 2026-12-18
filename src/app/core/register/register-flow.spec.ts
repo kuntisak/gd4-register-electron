@@ -59,7 +59,6 @@ function fakes(over: Partial<Record<string, any>> = {}) {
     getPrescriptionById: vi.fn(() => of({ status: 200, data: { prescription: [] } })),
     findBasket: vi.fn(() => { calls.push('findBasket'); return of({ status: 200, data: [BASKET] }); }),
     reprintRows: vi.fn(() => of({ status: 200, data: [] })),
-    basketRows: vi.fn(() => { calls.push('basketRows'); return of({ status: 200, data: ['ไม่พบข้อมูล'] }); }),
     saveRegister: vi.fn(() => { calls.push('save'); return of({ status: 200 }); }),
     closeJob: vi.fn(() => { calls.push('close'); return of({ status: 200 }); }),
     ...over['order'],
@@ -170,7 +169,6 @@ describe('RegisterController', () => {
     const { c, order } = fakes();
     await c.scanGuide('rx1');
     await c.scanBasket('R9');
-    expect(order.basketRows).not.toHaveBeenCalled();
     expect(order.saveRegister).toHaveBeenCalledTimes(1);
   });
 

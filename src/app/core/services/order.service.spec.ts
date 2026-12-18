@@ -1,6 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
 import { OrderService } from './order.service';
 import { SettingsService } from './settings.service';
 
@@ -28,21 +31,40 @@ describe('OrderService register calls', () => {
 
   it('scanGuideSheet posts computername + itemidentify', () => {
     let out: any;
-    svc.scanGuideSheet('abc', 'PC1').subscribe(r => (out = r));
+    svc.scanGuideSheet('abc', 'PC1').subscribe((r) => (out = r));
     const req = http.expectOne(`${BASE}/packagemaster/order/itemidentify`);
     expect(req.request.method).toBe('POST');
-    expect(req.request.body).toEqual({ computername: 'PC1', itemidentify: 'abc' });
+    expect(req.request.body).toEqual({
+      computername: 'PC1',
+      itemidentify: 'abc',
+    });
     req.flush({ status: 200, data: [] });
     expect(out.status).toBe(200);
   });
 
   it('saveRegister writes rows, then the prescription only after status 200', () => {
     let out: any;
-    svc.saveRegister(RX, BASKET, USER).subscribe(r => (out = r));
-    const r1 = http.expectOne(`${BASE}/packagemaster/updatepackagemaster/update`);
+    svc.saveRegister(RX, BASKET, USER).subscribe((r) => (out = r));
+    const r1 = http.expectOne(
+      `${BASE}/packagemaster/updatepackagemaster/update`,
+    );
     expect(r1.request.body).toEqual([
-      { _id: 'p1', basketid: 'RF123', basketno: '7', regisdatetime: 'datetime', regisuserid: 'u1', regisusername: 'Tester' },
-      { _id: 'p2', basketid: 'RF123', basketno: '7', regisdatetime: 'datetime', regisuserid: 'u1', regisusername: 'Tester' },
+      {
+        _id: 'p1',
+        basketid: 'RF123',
+        basketno: '7',
+        regisdatetime: 'datetime',
+        regisuserid: 'u1',
+        regisusername: 'Tester',
+      },
+      {
+        _id: 'p2',
+        basketid: 'RF123',
+        basketno: '7',
+        regisdatetime: 'datetime',
+        regisuserid: 'u1',
+        regisusername: 'Tester',
+      },
     ]);
     http.expectNone(`${BASE}/order/updaterxopd`);
     r1.flush({ status: 200, data: [] });
@@ -54,8 +76,10 @@ describe('OrderService register calls', () => {
 
   it('saveRegister sends nothing else and errors when the first write answers 400', () => {
     let err: any;
-    svc.saveRegister(RX, BASKET, USER).subscribe({ error: e => (err = e) });
-    http.expectOne(`${BASE}/packagemaster/updatepackagemaster/update`).flush({ status: 400, data: 'x' });
+    svc.saveRegister(RX, BASKET, USER).subscribe({ error: (e) => (err = e) });
+    http
+      .expectOne(`${BASE}/packagemaster/updatepackagemaster/update`)
+      .flush({ status: 400, data: 'x' });
     http.expectNone(`${BASE}/order/updaterxopd`);
     expect(err).toBeTruthy();
     expect(err.step).toBe(1);
@@ -63,8 +87,9 @@ describe('OrderService register calls', () => {
 
   it('saveRegister errors when the first write fails at HTTP level, no second request', () => {
     let err: any;
-    svc.saveRegister(RX, BASKET, USER).subscribe({ error: e => (err = e) });
-    http.expectOne(`${BASE}/packagemaster/updatepackagemaster/update`)
+    svc.saveRegister(RX, BASKET, USER).subscribe({ error: (e) => (err = e) });
+    http
+      .expectOne(`${BASE}/packagemaster/updatepackagemaster/update`)
       .flush('boom', { status: 500, statusText: 'Server Error' });
     http.expectNone(`${BASE}/order/updaterxopd`);
     expect(err.step).toBe(1);
@@ -72,18 +97,24 @@ describe('OrderService register calls', () => {
 
   it('saveRegister rejects visibly when step 2 fails, and a retry writes the same values', () => {
     let err: any;
-    svc.saveRegister(RX, BASKET, USER).subscribe({ error: e => (err = e) });
-    const a1 = http.expectOne(`${BASE}/packagemaster/updatepackagemaster/update`);
+    svc.saveRegister(RX, BASKET, USER).subscribe({ error: (e) => (err = e) });
+    const a1 = http.expectOne(
+      `${BASE}/packagemaster/updatepackagemaster/update`,
+    );
     const body1 = JSON.parse(JSON.stringify(a1.request.body));
     a1.flush({ status: 200, data: [] });
-    http.expectOne(`${BASE}/order/updaterxopd`).flush({ status: 400, data: 'x' });
+    http
+      .expectOne(`${BASE}/order/updaterxopd`)
+      .flush({ status: 400, data: 'x' });
     expect(err.step).toBe(2);
     expect(err.message).toContain('rx1');
 
     // retry with the same inputs
     let out: any;
-    svc.saveRegister(RX, BASKET, USER).subscribe(r => (out = r));
-    const b1 = http.expectOne(`${BASE}/packagemaster/updatepackagemaster/update`);
+    svc.saveRegister(RX, BASKET, USER).subscribe((r) => (out = r));
+    const b1 = http.expectOne(
+      `${BASE}/packagemaster/updatepackagemaster/update`,
+    );
     expect(b1.request.body).toEqual(body1);
     b1.flush({ status: 200, data: [] });
     const b2 = http.expectOne(`${BASE}/order/updaterxopd`);
@@ -95,17 +126,29 @@ describe('OrderService register calls', () => {
 
   it('saveRegister step 2 HTTP failure is reported as step 2', () => {
     let err: any;
-    svc.saveRegister(RX, BASKET, USER).subscribe({ error: e => (err = e) });
-    http.expectOne(`${BASE}/packagemaster/updatepackagemaster/update`).flush({ status: 200, data: [] });
-    http.expectOne(`${BASE}/order/updaterxopd`).flush('boom', { status: 500, statusText: 'Server Error' });
+    svc.saveRegister(RX, BASKET, USER).subscribe({ error: (e) => (err = e) });
+    http
+      .expectOne(`${BASE}/packagemaster/updatepackagemaster/update`)
+      .flush({ status: 200, data: [] });
+    http
+      .expectOne(`${BASE}/order/updaterxopd`)
+      .flush('boom', { status: 500, statusText: 'Server Error' });
     expect(err.step).toBe(2);
   });
 
   it('closeJob posts only the three keys', () => {
     svc.closeJob('rx1', USER).subscribe();
     const req = http.expectOne(`${BASE}/order/orderendjob`);
-    expect(req.request.body).toEqual({ _id_prescription: 'rx1', medtransferuserid: 'u1', medtransferusername: 'Tester' });
-    expect(Object.keys(req.request.body).sort()).toEqual(['_id_prescription', 'medtransferuserid', 'medtransferusername']);
+    expect(req.request.body).toEqual({
+      _id_prescription: 'rx1',
+      medtransferuserid: 'u1',
+      medtransferusername: 'Tester',
+    });
+    expect(Object.keys(req.request.body).sort()).toEqual([
+      '_id_prescription',
+      'medtransferuserid',
+      'medtransferusername',
+    ]);
     req.flush({ status: 200 });
   });
 
@@ -125,13 +168,23 @@ describe('OrderService register calls', () => {
 
   describe('getZoneDevices', () => {
     const mine = { deviceName: 'LED-X3', orderzone: 10, computerName: 'PC1' };
-    const zone = [mine, { deviceName: 'R1', orderzone: 10, computerName: 'PC2' }];
+    const zone = [
+      mine,
+      { deviceName: 'R1', orderzone: 10, computerName: 'PC2' },
+    ];
 
     it('looks up the computer, then every device of its zone (read only)', () => {
       let out: any;
-      svc.getZoneDevices('PC1').subscribe(r => (out = r));
-      http.expectOne(r => r.url === `${BASE}/device/all` && r.body.computerName === 'PC1').flush({ status: 200, data: [mine] });
-      const z = http.expectOne(r => r.url === `${BASE}/device/all` && r.body.orderzone === 10);
+      svc.getZoneDevices('PC1').subscribe((r) => (out = r));
+      http
+        .expectOne(
+          (r) =>
+            r.url === `${BASE}/device/all` && r.body.computerName === 'PC1',
+        )
+        .flush({ status: 200, data: [mine] });
+      const z = http.expectOne(
+        (r) => r.url === `${BASE}/device/all` && r.body.orderzone === 10,
+      );
       expect(z.request.body).toEqual({ orderzone: 10 });
       z.flush({ status: 200, data: zone });
       expect(out).toEqual(zone);
@@ -139,7 +192,7 @@ describe('OrderService register calls', () => {
 
     it('no devices for the computer -> [] and no zone request', () => {
       let out: any;
-      svc.getZoneDevices('PC9').subscribe(r => (out = r));
+      svc.getZoneDevices('PC9').subscribe((r) => (out = r));
       http.expectOne(`${BASE}/device/all`).flush({ status: 200, data: [] });
       http.verify();
       expect(out).toEqual([]);
@@ -147,26 +200,27 @@ describe('OrderService register calls', () => {
 
     it('zone lookup failing falls back to the computer own devices', () => {
       let out: any;
-      svc.getZoneDevices('PC1').subscribe(r => (out = r));
-      http.expectOne(r => r.body.computerName === 'PC1').flush({ status: 200, data: [mine] });
-      http.expectOne(r => r.body.orderzone === 10).error(new ProgressEvent('error'));
+      svc.getZoneDevices('PC1').subscribe((r) => (out = r));
+      http
+        .expectOne((r) => r.body.computerName === 'PC1')
+        .flush({ status: 200, data: [mine] });
+      http
+        .expectOne((r) => r.body.orderzone === 10)
+        .error(new ProgressEvent('error'));
       expect(out).toEqual([mine]);
     });
 
     it('zone lookup answering a fault status (not an HTTP error) also falls back to the own devices', () => {
       let out: any;
-      svc.getZoneDevices('PC1').subscribe(r => (out = r));
-      http.expectOne(r => r.body.computerName === 'PC1').flush({ status: 200, data: [mine] });
-      http.expectOne(r => r.body.orderzone === 10).flush({ status: 400, data: {} });
+      svc.getZoneDevices('PC1').subscribe((r) => (out = r));
+      http
+        .expectOne((r) => r.body.computerName === 'PC1')
+        .flush({ status: 200, data: [mine] });
+      http
+        .expectOne((r) => r.body.orderzone === 10)
+        .flush({ status: 400, data: {} });
       expect(out).toEqual([mine]);
     });
-  });
-
-  it('basketRows posts only the rfid to basketrfidv2 (read-only lookup, any day)', () => {
-    svc.basketRows('R9').subscribe();
-    const req = http.expectOne(`${BASE}/packagemaster/order/basketrfidv2`);
-    expect(req.request.body).toEqual({ rfid: 'R9' });
-    req.flush({ status: 200, data: ['ไม่พบข้อมูล'] });
   });
 
   describe('changeBasket', () => {
@@ -174,7 +228,9 @@ describe('OrderService register calls', () => {
 
     it('posts only _id/basketid/basketno for every row, one request, no register fields', () => {
       let out: any;
-      svc.changeBasket({ ...RX, regisdatetime: 'x' } as any, BASKET).subscribe(r => (out = r));
+      svc
+        .changeBasket({ ...RX, regisdatetime: 'x' } as any, BASKET)
+        .subscribe((r) => (out = r));
       const req = http.expectOne(URL);
       expect(req.request.body).toEqual([
         { _id: 'p1', basketid: 'RF123', basketno: '7' },
@@ -187,11 +243,13 @@ describe('OrderService register calls', () => {
 
     it('errors on status 400 and on HTTP failure', () => {
       let e1: any, e2: any;
-      svc.changeBasket(RX, BASKET).subscribe({ error: e => (e1 = e) });
+      svc.changeBasket(RX, BASKET).subscribe({ error: (e) => (e1 = e) });
       http.expectOne(URL).flush({ status: 400, data: 'x' });
       expect(e1).toBeTruthy();
-      svc.changeBasket(RX, BASKET).subscribe({ error: e => (e2 = e) });
-      http.expectOne(URL).flush('boom', { status: 500, statusText: 'Server Error' });
+      svc.changeBasket(RX, BASKET).subscribe({ error: (e) => (e2 = e) });
+      http
+        .expectOne(URL)
+        .flush('boom', { status: 500, statusText: 'Server Error' });
       expect(e2).toBeTruthy();
     });
 
@@ -199,15 +257,33 @@ describe('OrderService register calls', () => {
       ['empty packagemaster', { _id: 'rx1', packagemaster: [] }, BASKET],
       ['missing packagemaster', { _id: 'rx1' }, BASKET],
       ['missing rx._id', { _id: '', packagemaster: [{ _id: 'p1' }] }, BASKET],
-      ['row with falsy _id', { _id: 'rx1', packagemaster: [{ _id: 'p1' }, { _id: '' }] }, BASKET],
+      [
+        'row with falsy _id',
+        { _id: 'rx1', packagemaster: [{ _id: 'p1' }, { _id: '' }] },
+        BASKET,
+      ],
       ['empty basket.rfid', RX, { rfid: '', no: 7 }],
-      ['closed job (row with medtransferdatetime)', { _id: 'rx1', packagemaster: [{ _id: 'p1' }, { _id: 'p2', medtransferdatetime: '2026-12-15' }] }, BASKET],
-      ['closed job (prescription level)', { ...RX, medtransferdatetime: '2026-12-15' }, BASKET],
+      [
+        'closed job (row with medtransferdatetime)',
+        {
+          _id: 'rx1',
+          packagemaster: [
+            { _id: 'p1' },
+            { _id: 'p2', medtransferdatetime: '2026-12-15' },
+          ],
+        },
+        BASKET,
+      ],
+      [
+        'closed job (prescription level)',
+        { ...RX, medtransferdatetime: '2026-12-15' },
+        BASKET,
+      ],
     ];
     for (const [name, rx, basket] of bad) {
       it(`rejects before any HTTP: ${name}`, () => {
         let err: any;
-        svc.changeBasket(rx, basket).subscribe({ error: e => (err = e) });
+        svc.changeBasket(rx, basket).subscribe({ error: (e) => (err = e) });
         expect(err).toBeTruthy();
         http.verify();
       });
@@ -219,34 +295,46 @@ describe('OrderService register calls', () => {
       ['empty packagemaster', { _id: 'rx1', packagemaster: [] }, BASKET],
       ['missing packagemaster', { _id: 'rx1' }, BASKET],
       ['missing rx._id', { _id: '', packagemaster: [{ _id: 'p1' }] }, BASKET],
-      ['row with falsy _id', { _id: 'rx1', packagemaster: [{ _id: 'p1' }, { _id: '' }] }, BASKET],
+      [
+        'row with falsy _id',
+        { _id: 'rx1', packagemaster: [{ _id: 'p1' }, { _id: '' }] },
+        BASKET,
+      ],
       ['empty basket.rfid', RX, { rfid: '', no: 7 }],
     ];
     for (const [name, rx, basket] of cases) {
       it(`saveRegister rejects (step 1) with ${name}`, () => {
         let err: any;
-        svc.saveRegister(rx, basket, USER).subscribe({ error: e => (err = e) });
+        svc
+          .saveRegister(rx, basket, USER)
+          .subscribe({ error: (e) => (err = e) });
         expect(err?.step).toBe(1);
         http.verify();
       });
     }
     it('saveRegister rejects (step 1) with no user id, before any HTTP', () => {
-      for (const u of [{ userID: '', userName: 'T' }, null as any, undefined as any]) {
+      for (const u of [
+        { userID: '', userName: 'T' },
+        null as any,
+        undefined as any,
+      ]) {
         let err: any;
-        svc.saveRegister(RX, BASKET, u).subscribe({ error: e => (err = e) });
+        svc.saveRegister(RX, BASKET, u).subscribe({ error: (e) => (err = e) });
         expect(err?.step).toBe(1);
       }
       http.verify();
     });
     it('closeJob rejects with empty rxId', () => {
       let err: any;
-      svc.closeJob('', USER).subscribe({ error: e => (err = e) });
+      svc.closeJob('', USER).subscribe({ error: (e) => (err = e) });
       expect(err).toBeTruthy();
       http.verify();
     });
     it('closeJob rejects with empty user id', () => {
       let err: any;
-      svc.closeJob('rx1', { userID: '', userName: 'T' }).subscribe({ error: e => (err = e) });
+      svc
+        .closeJob('rx1', { userID: '', userName: 'T' })
+        .subscribe({ error: (e) => (err = e) });
       expect(err).toBeTruthy();
       http.verify();
     });

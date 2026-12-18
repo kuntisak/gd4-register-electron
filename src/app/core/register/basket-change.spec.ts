@@ -12,7 +12,6 @@ function fakes(over: Record<string, any> = {}) {
     scanGuideSheet: vi.fn(() => of({ status: 200, data: [RX()] })),
     findBasket: vi.fn(() => of({ status: 200, data: [NEW] })),
     reprintRows: vi.fn(() => of({ status: 200, data: [] })),
-    basketRows: vi.fn(() => of({ status: 200, data: ['ไม่พบข้อมูล'] })),
     changeBasket: vi.fn(() => of({ status: 200 })),
     ...over,
   };
@@ -152,41 +151,6 @@ describe('BasketChangeController', () => {
     expect(c.step).toBe('scan-basket');
   });
 
-  it('basket held by another open prescription is refused', async () => {
-    const { c, toast } = fakes({ basketRows: vi.fn(() => of({ status: 200, data: [{ _id: 'z', _id_prescription: 'rx2', prescriptionno: 'P2' }] })) });
-    await c.onScan('rx1');
-    await c.onScan('R9');
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('ถูกใช้งานอยู่'));
-    expect(c.step).toBe('scan-basket');
-  });
-
-  it('basket left unclosed from an earlier day is refused (lookup is not limited to today)', async () => {
-    const { c, order, toast } = fakes({ basketRows: vi.fn(() => of({ status: 200, data: [{ _id: 'y', _id_prescription: 'old', prescriptionno: 'P0', ordercreatedate: '2026-12-10T03:00:00Z' }] })) });
-    await c.onScan('rx1');
-    await c.onScan('R9');
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('ถูกใช้งานอยู่'));
-    expect(order.basketRows).toHaveBeenCalledWith('R9');
-    expect(c.step).toBe('scan-basket');
-  });
-
-  it('basket whose other prescription is closed is allowed', async () => {
-    const { c } = fakes({ basketRows: vi.fn(() => of({ status: 200, data: [{ _id: 'z', _id_prescription: 'rx2', medtransferdatetime: 'd' }] })) });
-    await c.onScan('rx1');
-    await c.onScan('R9');
-    expect(c.step).toBe('confirm');
-  });
-
-  it('in-use lookup failing or non-200 fails closed', async () => {
-    for (const rr of [vi.fn(() => throwError(() => new Error('down'))), vi.fn(() => of({ status: 500 }))]) {
-      const { c, order, toast } = fakes({ basketRows: rr });
-      await c.onScan('rx1');
-      await c.onScan('R9');
-      expect(toast.error).toHaveBeenCalled();
-      expect(c.step).toBe('scan-basket');
-      expect(order.changeBasket).not.toHaveBeenCalled();
-    }
-  });
-
   it('confirm failure keeps the screen for retry; double-click sends one request', async () => {
     let n = 0;
     const { c, order, toast } = fakes({ changeBasket: vi.fn(() => (n++ === 0 ? throwError(() => new Error('x')) : of({ status: 200 }))) });
@@ -209,15 +173,6 @@ describe('BasketChangeController', () => {
     c.cancel();
     expect(c.step).toBe('scan-rx');
     expect(c.rx).toBeNull();
-  });
-
-  it('basket lookup returning only this prescription own rows still reaches confirm', async () => {
-    const basketRows = vi.fn(() => of({ status: 200, data: [{ _id: 'a', _id_prescription: 'rx1', prescriptionno: 'P1' }] }));
-    const { c } = fakes({ basketRows });
-    await c.onScan('rx1');
-    await c.onScan('R9');
-    expect(basketRows).toHaveBeenCalledWith('R9');
-    expect(c.step).toBe('confirm');
   });
 
   it('prescription-level medtransferdatetime (rows without it) is refused, nothing written', async () => {

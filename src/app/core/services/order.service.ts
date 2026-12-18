@@ -1,18 +1,29 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { SettingsService } from './settings.service';
-import { Observable, catchError, forkJoin, map, of, switchMap, throwError } from 'rxjs';
+import {
+  Observable,
+  catchError,
+  forkJoin,
+  map,
+  of,
+  switchMap,
+  throwError,
+} from 'rxjs';
 
 /** A failed register write; `step` 1 = package rows, 2 = prescription. */
 export class RegisterSaveError extends Error {
-  constructor(message: string, public step: 1 | 2) {
+  constructor(
+    message: string,
+    public step: 1 | 2,
+  ) {
     super(message);
     this.name = 'RegisterSaveError';
   }
 }
 
 @Injectable({
-  providedIn: 'root'
+  providedIn: 'root',
 })
 export class OrderService {
   private http = inject(HttpClient);
@@ -25,18 +36,27 @@ export class OrderService {
   findBasket(code: string): Observable<any> {
     if (/^\d{1,4}$/.test(code)) {
       const no = Number(code);
-      return this.http.post(`${this.baseUrl}/process/getnumberbasket`, { start: no, end: no });
+      return this.http.post(`${this.baseUrl}/process/getnumberbasket`, {
+        start: no,
+        end: no,
+      });
     }
-    return this.http.post(`${this.baseUrl}/packagemaster/order/basketrfid`, { rfid: code });
+    return this.http.post(`${this.baseUrl}/packagemaster/order/basketrfid`, {
+      rfid: code,
+    });
   }
 
   /** Next prescription of today waiting for registration at this computer. */
   getNextRegister(computerName: string): Observable<any> {
-    return this.http.post(`${this.baseUrl}/packagemaster/order/firstzone`, { computername: computerName });
+    return this.http.post(`${this.baseUrl}/packagemaster/order/firstzone`, {
+      computername: computerName,
+    });
   }
 
   /** Devices matching the filter (read only): { status, data: [{ deviceName, sortOrder, orderzone, computerName, ... }] }. */
-  getDevices(filter: { computerName: string } | { orderzone: number }): Observable<any> {
+  getDevices(
+    filter: { computerName: string } | { orderzone: number },
+  ): Observable<any> {
     return this.http.post(`${this.baseUrl}/device/all`, { ...filter });
   }
 
@@ -46,16 +66,29 @@ export class OrderService {
    * the zone lookup fails, and to [] when the computer has none.
    */
   getZoneDevices(computerName: string): Observable<any[]> {
-    const rowsOf = (res: any): any[] => (res?.status === 200 && Array.isArray(res.data) ? res.data : []);
+    const rowsOf = (res: any): any[] =>
+      res?.status === 200 && Array.isArray(res.data) ? res.data : [];
     return this.getDevices({ computerName }).pipe(
       map(rowsOf),
       switchMap((own) => {
-        const zones = [...new Set(own.map((r: any) => r?.orderzone).filter((z: unknown) => typeof z === 'number'))] as number[];
+        const zones = [
+          ...new Set(
+            own
+              .map((r: any) => r?.orderzone)
+              .filter((z: unknown) => typeof z === 'number'),
+          ),
+        ] as number[];
         if (!zones.length) return of(own);
-        return forkJoin(zones.map(z => this.getDevices({ orderzone: z }))).pipe(
+        return forkJoin(
+          zones.map((z) => this.getDevices({ orderzone: z })),
+        ).pipe(
           // A zone answered with a fault status (not an HTTP error): show this computer's own devices
           // rather than an empty badge.
-          map(all => (all.every(r => r?.status === 200 && Array.isArray(r.data)) ? all.flatMap(rowsOf) : own)),
+          map((all) =>
+            all.every((r) => r?.status === 200 && Array.isArray(r.data))
+              ? all.flatMap(rowsOf)
+              : own,
+          ),
           catchError(() => of(own)),
         );
       }),
@@ -64,7 +97,9 @@ export class OrderService {
 
   /** Waiting / total counters for this computer. */
   getRegisterCounts(computerName: string): Observable<any> {
-    return this.http.post(`${this.baseUrl}/packagemaster/countzone`, { computername: computerName });
+    return this.http.post(`${this.baseUrl}/packagemaster/countzone`, {
+      computername: computerName,
+    });
   }
 
   /**
@@ -88,13 +123,15 @@ export class OrderService {
   scanGuideSheet(itemidentify: string, computerName: string): Observable<any> {
     return this.http.post(`${this.baseUrl}/packagemaster/order/itemidentify`, {
       computername: computerName,
-      itemidentify
+      itemidentify,
     });
   }
 
   /** Full rx_opd prescription (with both `drugs` and `packagemaster`) by _id, across all zones. */
   getPrescriptionById(id: string): Observable<any> {
-    return this.http.post(`${this.baseUrl}/order/device/package/pres/v2`, { _id: id });
+    return this.http.post(`${this.baseUrl}/order/device/package/pres/v2`, {
+      _id: id,
+    });
   }
 
   /**
@@ -106,41 +143,67 @@ export class OrderService {
   saveRegister(
     rx: { _id: string; packagemaster: { _id: string }[] },
     basket: { rfid: string; no: number },
-    user: { userID: string; userName: string }
+    user: { userID: string; userName: string },
   ): Observable<any> {
     // The backend upserts: a missing/empty id would create a junk document.
     const pkgs = rx?.packagemaster;
-    if (!rx?._id || !Array.isArray(pkgs) || pkgs.length === 0 || pkgs.some(p => !p?._id) || !basket?.rfid || !user?.userID) {
-      return throwError(() => new RegisterSaveError(`cannot save register: missing prescription id, package rows, basket or user id (prescription ${rx?._id})`, 1));
+    if (
+      !rx?._id ||
+      !Array.isArray(pkgs) ||
+      pkgs.length === 0 ||
+      pkgs.some((p) => !p?._id) ||
+      !basket?.rfid ||
+      !user?.userID
+    ) {
+      return throwError(
+        () =>
+          new RegisterSaveError(
+            `cannot save register: missing prescription id, package rows, basket or user id (prescription ${rx?._id})`,
+            1,
+          ),
+      );
     }
-    const rows = pkgs.map(p => ({
+    const rows = pkgs.map((p) => ({
       _id: p._id,
       basketid: basket.rfid,
       basketno: String(basket.no),
       regisdatetime: 'datetime',
       regisuserid: user.userID,
-      regisusername: user.userName
+      regisusername: user.userName,
     }));
     const fail = (step: 1 | 2) => (e: any) =>
-      throwError(() => e instanceof RegisterSaveError
-        ? e
-        : new RegisterSaveError(`register write ${step} failed for prescription ${rx._id}: ${e?.message ?? e}`, step));
-    const check = (step: 1 | 2) => map((res: any) => {
-      if (res?.status !== 200) {
-        throw new RegisterSaveError(`register write ${step} rejected (status ${res?.status}) for prescription ${rx._id}`, step);
-      }
-      return res;
-    });
-    return this.http.post(`${this.baseUrl}/packagemaster/updatepackagemaster/update`, rows).pipe(
-      check(1),
-      catchError(fail(1)),
-      switchMap(() =>
-        this.http.post(`${this.baseUrl}/order/updaterxopd`, { _id: rx._id, regisdatetime: 'datetime' }).pipe(
-          check(2),
-          catchError(fail(2))
-        )
-      )
-    );
+      throwError(() =>
+        e instanceof RegisterSaveError
+          ? e
+          : new RegisterSaveError(
+              `register write ${step} failed for prescription ${rx._id}: ${e?.message ?? e}`,
+              step,
+            ),
+      );
+    const check = (step: 1 | 2) =>
+      map((res: any) => {
+        if (res?.status !== 200) {
+          throw new RegisterSaveError(
+            `register write ${step} rejected (status ${res?.status}) for prescription ${rx._id}`,
+            step,
+          );
+        }
+        return res;
+      });
+    return this.http
+      .post(`${this.baseUrl}/packagemaster/updatepackagemaster/update`, rows)
+      .pipe(
+        check(1),
+        catchError(fail(1)),
+        switchMap(() =>
+          this.http
+            .post(`${this.baseUrl}/order/updaterxopd`, {
+              _id: rx._id,
+              regisdatetime: 'datetime',
+            })
+            .pipe(check(2), catchError(fail(2))),
+        ),
+      );
   }
 
   /**
@@ -149,49 +212,75 @@ export class OrderService {
    * Refuses a closed job (medtransferdatetime) before any HTTP.
    */
   changeBasket(
-    rx: { _id: string; medtransferdatetime?: any; packagemaster: { _id: string; medtransferdatetime?: any }[] },
-    basket: { rfid: string; no: number }
+    rx: {
+      _id: string;
+      medtransferdatetime?: any;
+      packagemaster: { _id: string; medtransferdatetime?: any }[];
+    },
+    basket: { rfid: string; no: number },
   ): Observable<any> {
     const pkgs = rx?.packagemaster;
-    if (!rx?._id || !Array.isArray(pkgs) || pkgs.length === 0 || pkgs.some(p => !p?._id) || !basket?.rfid) {
-      return throwError(() => new Error(`cannot change basket: missing prescription id, package rows or basket (prescription ${rx?._id})`));
+    if (
+      !rx?._id ||
+      !Array.isArray(pkgs) ||
+      pkgs.length === 0 ||
+      pkgs.some((p) => !p?._id) ||
+      !basket?.rfid
+    ) {
+      return throwError(
+        () =>
+          new Error(
+            `cannot change basket: missing prescription id, package rows or basket (prescription ${rx?._id})`,
+          ),
+      );
     }
-    if (rx.medtransferdatetime || pkgs.some(p => p.medtransferdatetime)) {
-      return throwError(() => new Error(`cannot change basket: prescription ${rx._id} is already closed`));
+    if (rx.medtransferdatetime || pkgs.some((p) => p.medtransferdatetime)) {
+      return throwError(
+        () =>
+          new Error(
+            `cannot change basket: prescription ${rx._id} is already closed`,
+          ),
+      );
     }
-    const rows = pkgs.map(p => ({ _id: p._id, basketid: basket.rfid, basketno: String(basket.no) }));
-    return this.http.post(`${this.baseUrl}/packagemaster/updatepackagemaster/update`, rows).pipe(
-      map((res: any) => {
-        if (res?.status !== 200) throw new Error(`change basket rejected (status ${res?.status}) for prescription ${rx._id}`);
-        return res;
-      })
-    );
+    const rows = pkgs.map((p) => ({
+      _id: p._id,
+      basketid: basket.rfid,
+      basketno: String(basket.no),
+    }));
+    return this.http
+      .post(`${this.baseUrl}/packagemaster/updatepackagemaster/update`, rows)
+      .pipe(
+        map((res: any) => {
+          if (res?.status !== 200)
+            throw new Error(
+              `change basket rejected (status ${res?.status}) for prescription ${rx._id}`,
+            );
+          return res;
+        }),
+      );
   }
 
   /** ปิดงาน: sets medtransfer* on the prescription's rows. Call for nothing else. */
-  closeJob(rxId: string, user: { userID: string; userName: string }): Observable<any> {
+  closeJob(
+    rxId: string,
+    user: { userID: string; userName: string },
+  ): Observable<any> {
     if (!rxId || !user?.userID) {
-      return throwError(() => new Error('cannot close job: missing prescription id or user id'));
+      return throwError(
+        () => new Error('cannot close job: missing prescription id or user id'),
+      );
     }
     return this.http.post(`${this.baseUrl}/order/orderendjob`, {
       _id_prescription: rxId,
       medtransferuserid: user.userID,
-      medtransferusername: user.userName
+      medtransferusername: user.userName,
     });
   }
 
   /** Today's rows matching the filter keys, e.g. { prescriptionno } or { basketid }. */
   reprintRows(filter: Record<string, string>): Observable<any> {
-    return this.http.post(`${this.baseUrl}/packagemaster/order/orderbasket`, { ...filter });
+    return this.http.post(`${this.baseUrl}/packagemaster/order/orderbasket`, {
+      ...filter,
+    });
   }
-
-  /**
-   * Rows of the basket's most recent round, whatever the day (read only). Unlike
-   * reprintRows it also sees a basket left unclosed since an earlier day.
-   * When the basket was never used, data is ["ไม่พบข้อมูล"] (a string, not a row).
-   */
-  basketRows(rfid: string): Observable<any> {
-    return this.http.post(`${this.baseUrl}/packagemaster/order/basketrfidv2`, { rfid });
-  }
-
 }

@@ -9,7 +9,6 @@ export interface BasketChangeDeps {
     scanGuideSheet(itemidentify: string, computerName: string): Observable<any>;
     findBasket(code: string): Observable<any>;
     reprintRows(filter: Record<string, string>): Observable<any>;
-    basketRows(rfid: string): Observable<any>;
     changeBasket(rx: any, basket: Basket): Observable<any>;
   };
   toast: { success(m: string): void; error(m: string): void };
@@ -133,14 +132,6 @@ export class BasketChangeController {
       }
       if (this.rows().every(p => String(p?.basketid).toLowerCase() === basket.rfid.toLowerCase())) {
         this.deps.toast.error(`ตะกร้า ${basket.no} เป็นตะกร้าเดิมของใบสั่งยานี้ กรุณาสแกนตะกร้าใบอื่น`);
-        return;
-      }
-      const used = await firstValueFrom(this.deps.order.basketRows(basket.rfid));
-      if (used?.status !== 200 || !Array.isArray(used.data)) throw new Error('ตรวจสอบตะกร้าไม่สำเร็จ');
-      const other = used.data.find((r: any) =>
-        r?._id_prescription && String(r._id_prescription) !== String(this.rx._id) && !r.medtransferdatetime);
-      if (other) {
-        this.deps.toast.error(`ตะกร้านี้ถูกใช้งานอยู่ (ตะกร้า ${basket.no}, ใบสั่งยา ${other.prescriptionno ?? other._id_prescription})`);
         return;
       }
       this.newBasket = basket;

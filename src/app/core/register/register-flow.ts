@@ -45,7 +45,6 @@ export interface RegisterDeps {
     getPrescriptionById?(id: string): Observable<any>;
     findBasket(code: string): Observable<any>;
     reprintRows(filter: Record<string, string>): Observable<any>;
-    basketRows(rfid: string): Observable<any>;
     saveRegister(rx: any, basket: Basket, user: RegisterUser): Observable<any>;
     closeJob(rxId: string, user: RegisterUser): Observable<any>;
   };
