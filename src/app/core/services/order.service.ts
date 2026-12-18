@@ -277,6 +277,22 @@ export class OrderService {
     });
   }
 
+  /**
+   * Marks one package row as prepared (jobdatetime, jobuser*, printdatetime) - the same call the LED program
+   * makes when a drug is picked. Used for SE-MED rows, which nobody picks at a cabinet.
+   */
+  markJobDone(row: { _id: string; seq?: number; seqrun?: number }, user: { userID: string; userName: string }): Observable<any> {
+    if (!row?._id || !user?.userID) {
+      return throwError(() => new Error('cannot mark job: missing row id or user id'));
+    }
+    return this.http.post(`${this.baseUrl}/order/device/package/job/update`, {
+      _id: row._id,
+      seq: Number(row.seq ?? row.seqrun ?? 0),
+      jobuserid: user.userID,
+      jobusername: user.userName || user.userID,
+    });
+  }
+
   /** Today's rows matching the filter keys, e.g. { prescriptionno } or { basketid }. */
   reprintRows(filter: Record<string, string>): Observable<any> {
     return this.http.post(`${this.baseUrl}/packagemaster/order/orderbasket`, {

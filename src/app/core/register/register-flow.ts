@@ -47,6 +47,8 @@ export interface RegisterDeps {
     reprintRows(filter: Record<string, string>): Observable<any>;
     saveRegister(rx: any, basket: Basket, user: RegisterUser): Observable<any>;
     closeJob(rxId: string, user: RegisterUser): Observable<any>;
+    /** SE-MED: marks a package row as prepared by the user (jobdatetime/jobuser). */
+    markJobDone?(row: any, user: RegisterUser): Observable<any>;
   };
   print: {
     printMedicationLabels(labels: { rx: any; drug: any }[]): Promise<{ success: boolean; error?: string }>;
@@ -493,6 +495,7 @@ export class RegisterController {
       if (!res?.success) throw new Error(res?.error || 'print failed');
       this.deps.queue.addStickers(labels.length);
       this.record('sticker', rx, basket.no, actor);
+      await this.markSeMedJobs(rx, actor);
       // Printed: nothing is left to do for this prescription, so it is closed and the next one can load.
       if (this.deps.autoClose?.()) await this.finishClose(actor);
     } catch (e) {
@@ -500,6 +503,29 @@ export class RegisterController {
       this.deps.toast.error(`พิมพ์สติ๊กเกอร์ไม่สำเร็จ (บันทึกตะกร้าแล้ว) กรุณาพิมพ์ซ้ำ: ${errText(e)}`);
     }
     void this.deps.queue.refresh();
+  }
+
+  /**
+   * SE-MED computers: the stickers are printed, so the SE-MED rows of this prescription are prepared by the
+   * person who scanned the badge. Nobody picks them at an LED cabinet, so nobody else records the job.
+   * A failure does not undo the pairing; it is told so the rows can be fixed.
+   */
+  private async markSeMedJobs(rx: any, actor: RegisterUser): Promise<void> {
+    if (!this.deps.requireBadge?.() || !this.deps.order.markJobDone) return;
+    const isSeMed = (r: any) => [r?.shelfzone, r?.shelfname].some(v => String(v ?? '').trim().toUpperCase() === 'SE-MED');
+    const pending = (rx.packagemaster ?? []).filter((p: any) => p?._id && isSeMed(p) && !p.jobdatetime);
+    let failed = 0;
+    for (const row of pending) {
+      try {
+        const res = await firstValueFrom(this.deps.order.markJobDone(row, actor));
+        if (res?.status !== 200) throw new Error(`status ${res?.status}`);
+        row.jobdatetime = res.data?.[0]?.jobdatetime ?? new Date().toISOString();
+      } catch (e) {
+        failed++;
+        console.error('Register SE-MED job save error:', e);
+      }
+    }
+    if (failed > 0) this.deps.toast.error(`บันทึกงานจัดยา SE-MED ไม่สำเร็จ ${failed} รายการ (พิมพ์สติ๊กเกอร์และจับคู่ตะกร้าแล้ว)`);
   }
 
   private record(action: HistoryEntry['action'], rx: any, basketNo?: number, by?: RegisterUser | null): void {

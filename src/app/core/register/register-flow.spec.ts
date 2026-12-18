@@ -915,6 +915,41 @@ describe('RegisterController reprint target and confirmation', () => {
   });
 });
 
+describe('SE-MED job record', () => {
+  const badge = { userID: 'u7', userName: 'Pharmacist' };
+  async function paired(requireBadge: boolean, markJobDone: any) {
+    const f = fakes();
+    f.deps.requireBadge = () => requireBadge;
+    f.deps.confirmUser = vi.fn(async () => badge);
+    f.deps.order.markJobDone = markJobDone;
+    await f.c.scanGuide('rx1');
+    f.c.flow.rx.packagemaster[0].shelfzone = 'SE-MED';
+    await f.c.scanBasket('R9');
+    return f;
+  }
+
+  it('after the stickers, SE-MED rows are marked prepared by the badge user (other rows are left to the LED)', async () => {
+    const mark = vi.fn((_row: any, _user: any) => of({ status: 200, data: [{ jobdatetime: '2026-12-18T03:00:00Z' }] }));
+    const f = await paired(true, mark);
+    expect(mark).toHaveBeenCalledTimes(1);
+    expect(mark.mock.calls[0][0]._id).toBe(f.c.flow.rx!.packagemaster[0]._id);
+    expect(mark.mock.calls[0][1]).toEqual(badge);
+  });
+
+  it('computers without the SE-MED device never write jobs', async () => {
+    const mark = vi.fn(() => of({ status: 200, data: [] }));
+    await paired(false, mark);
+    expect(mark).not.toHaveBeenCalled();
+  });
+
+  it('a failed job write is told, and the pairing and stickers stand', async () => {
+    const mark = vi.fn(() => of({ status: 400, data: 'x' }));
+    const f = await paired(true, mark);
+    expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('บันทึกงานจัดยา SE-MED ไม่สำเร็จ 1'));
+    expect(f.c.flow.step).toBe('ready-to-close');
+  });
+});
+
 describe('basket reader tag', () => {
   it('a tag scans the basket when a prescription is waiting for one', async () => {
     const f = fakes();
