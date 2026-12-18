@@ -77,6 +77,13 @@
                 <span class="status-text">{{ isNetworkConnected ? 'Online' : 'Offline' }}</span>
             </div>
 
+            <a class="network-status com-status" routerLink="/settings"
+                [ngClass]="{'connected': reader.connected(), 'disconnected': !!reader.portName() && !reader.connected(), 'unset': !reader.portName()}"
+                [title]="!reader.portName() ? 'ยังไม่ได้ตั้งเครื่องอ่านตะกร้า (คลิกเพื่อตั้งค่า COM port)' : reader.connected() ? 'เครื่องอ่านตะกร้าเชื่อมต่อแล้ว (' + reader.portName() + ')' : 'เชื่อมต่อเครื่องอ่านตะกร้าไม่ได้: ' + (reader.lastError() || reader.portName()) + ' (คลิกเพื่อตั้งค่า)'">
+                <span class="pulse-ring"></span>
+                <span class="status-text">{{ !reader.portName() ? 'COM ไม่ได้ตั้ง' : reader.portName() + (reader.connected() ? '' : ' ✕') }}</span>
+            </a>
+
             <button type="button" class="version-badge" *ngIf="appVersion" (click)="checkUpdate()"
                 title="คลิกเพื่อตรวจสอบอัปเดต">v{{ appVersion }}</button>
         </div>

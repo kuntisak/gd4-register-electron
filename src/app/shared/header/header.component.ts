@@ -7,6 +7,7 @@ import { SettingsService } from '../../core/services/settings.service';
 import { RegisterQueueService } from '../../core/services/register-queue.service';
 import { OrderService } from '../../core/services/order.service';
 import { UpdateService } from '../../core/services/update.service';
+import { BasketReaderService } from '../../core/services/basket-reader.service';
 import { DeviceItem, zoneDeviceItems } from '../../core/register/device-names';
 
 /**
@@ -44,6 +45,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
   private auth = inject(AuthService)
   private settings = inject(SettingsService);
   private queue = inject(RegisterQueueService);
+  readonly reader = inject(BasketReaderService);
   showShutdownConfirm: boolean = false;
   assetPath: string = '';
 
@@ -94,6 +96,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
 
 
   ngOnInit() {
+    this.reader.start(); // the basket reader (COM port) is opened for the whole program, not only the Register page
     this.assetPath = this.getAssetPath();
     if (this.electronService.isElectron) {
       this.electronService.ipcRenderer.invoke('app:get-version').then((version: string) => {

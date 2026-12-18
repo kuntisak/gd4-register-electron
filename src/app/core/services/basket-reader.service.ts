@@ -73,7 +73,7 @@ export class BasketReaderService {
   start(): void {
     this.wanted = this.stored();
     this.portName.set(this.wanted?.portName ?? '');
-    if (!this.wanted || this.port?.isOpen) return;
+    if (!this.wanted || this.port) return; // already open or opening
     this.open(this.wanted);
   }
 

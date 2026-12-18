@@ -330,6 +330,11 @@ $header-height: 72px;
       }
     }
 
+    &.unset {
+      .pulse-ring { background-color: rgba(255, 255, 255, 0.35); }
+      .status-text { color: rgba(255, 255, 255, 0.6); }
+    }
+
     &.disconnected {
       background: rgba(255, 213, 79, 0.14);
 
@@ -350,6 +355,12 @@ $header-height: 72px;
     .status-text {
       color: rgba(255, 255, 255, 0.9);
       white-space: nowrap;
+    }
+
+    &.com-status {
+      text-decoration: none;
+      cursor: pointer;
+      &:hover { background: rgba(255, 255, 255, 0.12); }
     }
   }
 
