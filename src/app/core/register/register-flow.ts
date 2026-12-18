@@ -62,6 +62,8 @@ export interface RegisterDeps {
   computerName(): string;
   /** True on a computer that must confirm who prepared the drugs (SE-MED). */
   requireBadge?(): boolean;
+  /** Close the job (orderendjob) by itself once the stickers have printed. Off = the operator presses ปิดงาน. */
+  autoClose?(): boolean;
   /** Asks for a badge scan; null = cancelled. */
   confirmUser?(): Promise<RegisterUser | null>;
 }
@@ -502,6 +504,8 @@ export class RegisterController {
       if (!res?.success) throw new Error(res?.error || 'print failed');
       this.deps.queue.addStickers(labels.length);
       this.record('sticker', rx, basket.no, actor);
+      // Printed: nothing is left to do for this prescription, so it is closed and the next one can load.
+      if (this.deps.autoClose?.()) await this.finishClose(actor);
     } catch (e) {
       console.error('Register sticker print error:', e);
       this.deps.toast.error(`พิมพ์สติ๊กเกอร์ไม่สำเร็จ (บันทึกตะกร้าแล้ว) กรุณาพิมพ์ซ้ำ: ${errText(e)}`);
@@ -661,6 +665,12 @@ export class RegisterController {
       this.deps.toast.error('ไม่พบผู้ใช้งาน กรุณาเข้าสู่ระบบใหม่');
       return false;
     }
+    return this.finishClose(user);
+  }
+
+  /** orderendjob for the loaded prescription (caller has checked canClose and the user). */
+  private async finishClose(user: RegisterUser): Promise<boolean> {
+    if (this.closing || !this.flow.canClose()) return false;
     this.closing = true;
     try {
       const rx = this.flow.rx;

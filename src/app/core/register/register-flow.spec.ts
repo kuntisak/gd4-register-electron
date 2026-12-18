@@ -320,6 +320,36 @@ describe('RegisterController', () => {
     });
   });
 
+  describe('auto close', () => {
+    it('closes the job after the stickers printed and frees the screen for the next one', async () => {
+      const f = fakes();
+      f.deps.autoClose = () => true;
+      await f.c.scanGuide('rx1');
+      await f.c.scanBasket('R9');
+      expect(f.order.closeJob).toHaveBeenCalledWith('rx1', { userID: 'u1', userName: 'User One' });
+      expect(f.c.flow.step).toBe('scan-guide');
+      expect(f.c.flow.rx).toBeNull();
+    });
+
+    it('does not close when the stickers failed to print', async () => {
+      const f = fakes({ print: { printMedicationLabels: vi.fn(async () => ({ success: false, error: 'x' })) } });
+      f.deps.autoClose = () => true;
+      await f.c.scanGuide('rx1');
+      await f.c.scanBasket('R9');
+      expect(f.order.closeJob).not.toHaveBeenCalled();
+      expect(f.c.flow.step).toBe('ready-to-close');
+    });
+
+    it('a failed close leaves the job ready for the manual button', async () => {
+      const f = fakes({ order: { closeJob: vi.fn(() => of({ status: 400, data: 'bad' })) } });
+      f.deps.autoClose = () => true;
+      await f.c.scanGuide('rx1');
+      await f.c.scanBasket('R9');
+      expect(f.c.flow.step).toBe('ready-to-close');
+      expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('ปิดงานไม่สำเร็จ'));
+    });
+  });
+
   describe('SE-MED badge confirm', () => {
     const badge = { userID: 'u7', userName: 'Pharmacist' };
 
