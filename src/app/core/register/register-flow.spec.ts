@@ -172,6 +172,26 @@ describe('RegisterController', () => {
     expect(order.saveRegister).toHaveBeenCalledTimes(1);
   });
 
+  it('stickers follow the prescription: pack rows of one drug give ONE label with the prescribed quantity', async () => {
+    const rx = {
+      _id: 'rx1', prescriptionno: 'P1',
+      drugs: [{ _id: 'd1', seq: 1, orderqty: 100 }, { _id: 'd3', seq: 3, orderqty: 500 }],
+      packagemaster: [
+        { _id: 'a', seq: 1, orderqty: 100, orderunitdesc: 'TAB' },
+        { _id: 'b', seq: 3, orderqty: 300, orderunitdesc: 'TAB' },
+        { _id: 'c', seq: 3, orderqty: 200, orderunitdesc: 'TAB' },
+      ],
+    };
+    const { c, print } = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [structuredClone(rx)] })) } });
+    await c.scanGuide('rx1');
+    await c.scanBasket('R9');
+    const labels = print.printMedicationLabels.mock.calls[0][0];
+    expect(labels.length).toBe(2);
+    expect(labels[0].drug.orderqty).toBe(100);
+    expect(labels[0].drug.mergedQty).toBeUndefined();
+    expect(labels[1].drug).toMatchObject({ _id: 'b', orderqty: 500, mergedQty: true, orderunitdesc: 'TAB' });
+  });
+
   it('first write fails -> error, no stickers, nothing ticked, cannot close', async () => {
     const { c, print, toast, queue } = fakes({ order: { saveRegister: vi.fn(() => throwError(() => new RegisterSaveError('x', 1))) } });
     await c.scanGuide('rx1');

@@ -170,6 +170,36 @@ export class RegisterController {
   private rows(): any[] {
     return this.flow.rx?.packagemaster ?? [];
   }
+
+  /**
+   * Sticker labels follow the prescription (rx_opd drugs), not the pack split: package rows that belong to the
+   * same drug (e.g. 300 + 200 of one METFORMIN) give ONE label with the prescribed quantity.
+   */
+  private stickerLabels(rx: any, pick: any[]): { rx: any; drug: any }[] {
+    const drugs = this.leftRows();
+    if (!drugs.length || pick.length < 2) return pick.map(drug => ({ rx, drug }));
+    const all = this.rows();
+    const out: { rx: any; drug: any }[] = [];
+    const groups = new Map<number, any[]>();
+    for (const row of pick) {
+      const idx = matchDrugIndex(row, drugs);
+      if (idx < 0) { out.push({ rx, drug: row }); continue; }
+      const g = groups.get(idx);
+      if (g) g.push(row);
+      else { groups.set(idx, [row]); out.push({ rx, drug: row }); }
+    }
+    for (const [idx, g] of groups) {
+      if (g.length < 2) continue;
+      const entry = out.find(o => o.drug === g[0])!;
+      const complete = g.length === all.filter(p => matchDrugIndex(p, drugs) === idx).length;
+      const prescribed = Number(drugs[idx]?.orderqty);
+      const qty = complete && Number.isFinite(prescribed) && prescribed > 0
+        ? prescribed
+        : g.reduce((sum, p) => sum + (Number(p?.orderqty) || 0), 0);
+      entry.drug = { ...g[0], mergedQty: true, orderqty: qty };
+    }
+    return out;
+  }
   /** Original prescription drugs from rx_opd (before pack splitting), sorted by seq. */
   leftRows(): any[] {
     const list: any[] = this.flow.rx?.drugs ?? [];
@@ -506,7 +536,7 @@ export class RegisterController {
     advance('กำลังบันทึกตะกร้า...');
     // Render the stickers while the basket is being saved (nothing on a sticker depends on the basket).
     const stickers = this.deps.printStickers?.() ?? true;
-    const early = this.rows().map(drug => ({ rx, drug }));
+    const early = this.stickerLabels(rx, this.rows());
     const prep = stickers ? this.deps.print.prepareMedicationLabels?.(early).catch(() => null) ?? null : null;
     const dropPrep = () => { void prep?.then(p => p?.discard()); };
     const attempt = () => firstValueFrom(this.deps.order.saveRegister(rx, basket, user));
@@ -551,7 +581,7 @@ export class RegisterController {
       return;
     }
     advance('กำลังพิมพ์สติ๊กเกอร์...');
-    const labels = this.rows().map(drug => ({ rx, drug }));
+    const labels = this.stickerLabels(rx, this.rows());
     try {
       let res: { success: boolean; error?: string; expired?: boolean } | undefined;
       const ready = await prep;
@@ -725,7 +755,7 @@ export class RegisterController {
   async reprintStickers(): Promise<void> {
     if (this.busy || this.closing) return;
     const rx = this.flow.rx;
-    const labels = this.rows().filter(r => this.checked.has(String(r._id))).map(drug => ({ rx, drug }));
+    const labels = this.stickerLabels(rx, this.rows().filter(r => this.checked.has(String(r._id))));
     if (!rx || labels.length === 0) {
       this.deps.toast.error('กรุณาเลือกรายการยาที่ต้องการพิมพ์สติ๊กเกอร์');
       return;
