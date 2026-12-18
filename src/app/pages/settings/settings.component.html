@@ -115,6 +115,38 @@
         <section class="card">
           <div class="card-head">
             <div class="card-title">
+              <i class="fas fa-basket-shopping" aria-hidden="true"></i>
+              <h3>เครื่องอ่านตะกร้า (COM port)</h3>
+            </div>
+            <span class="card-desc">เครื่องอ่านตัวเดียวกับโปรแกรม LED: สแกนตะกร้าแล้วโปรแกรมจับคู่ให้ทันที (ค่านี้เก็บเฉพาะเครื่องนี้)</span>
+          </div>
+          <div class="form-grid two-col">
+            <label class="field">
+              <span class="field-label">พอร์ต</span>
+              <select [(ngModel)]="readerPort" (focus)="loadReaderPorts()">
+                <option value="">ไม่ใช้เครื่องอ่าน</option>
+                @for (p of readerPorts; track p) { <option [value]="p">{{ p }}</option> }
+                @if (readerPort && !readerPorts.includes(readerPort)) { <option [value]="readerPort">{{ readerPort }} (ไม่พบในเครื่อง)</option> }
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Baud rate</span>
+              <input type="number" [(ngModel)]="readerBaud">
+            </label>
+          </div>
+          <div class="head-actions">
+            <button type="button" class="btn primary" (click)="applyReader()">ใช้ค่านี้</button>
+            <span>
+              @if (!reader.portName()) { ยังไม่ได้เปิดใช้ }
+              @else if (reader.connected()) { เชื่อมต่อ {{ reader.portName() }} แล้ว }
+              @else { ยังเชื่อมต่อ {{ reader.portName() }} ไม่ได้ (ลองใหม่ทุก 10 วินาที) {{ reader.lastError() }} }
+            </span>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">
               <i class="fas fa-bolt" aria-hidden="true"></i>
               <h3>การทำงานอัตโนมัติ (Auto Queue)</h3>
             </div>

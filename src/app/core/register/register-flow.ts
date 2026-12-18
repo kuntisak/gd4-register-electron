@@ -198,6 +198,13 @@ export class RegisterController {
   }
 
   /** A scan from the global listener: guide sheet unless we are waiting for a basket. */
+  /** A basket tag from the reader: it can only mean a basket, never a guide sheet. */
+  async onBasketTag(tag: string): Promise<void> {
+    if (this.flow.step === 'scan-basket') return this.scanBasket(tag);
+    if (this.busy || this.closing) return;
+    this.deps.toast.error(this.flow.step === 'ready-to-close' ? 'ใบสั่งยานี้จับคู่ตะกร้าแล้ว' : 'ยังไม่มีใบสั่งยา กรุณาสแกนใบนำทางก่อน');
+  }
+
   async onScan(code: string): Promise<void> {
     if (this.flow.step === 'scan-basket') return this.scanBasket(code);
     return this.scanGuide(code);
@@ -342,20 +349,8 @@ export class RegisterController {
         this.deps.toast.error(`ข้อมูลตะกร้า ${code} ไม่ถูกต้อง (ไม่มีเลขตะกร้า)`);
         return;
       }
-      // The basket master does not say whether a basket is in use: look at the latest
-      // round of rows carrying this basket (any day). Any row of another, unclosed
-      // prescription = in use. The server needs 4-16 s for this lookup, so it runs while the
-      // badge is being scanned (SE-MED) and is judged before anything is written.
-      const rxId = String(this.flow.rx._id);
-      const usedCheck = firstValueFrom(this.deps.order.basketRows(basket.rfid)).then(used => {
-        if (used?.status !== 200 || !Array.isArray(used.data)) throw new Error('ตรวจสอบตะกร้าไม่สำเร็จ');
-        const other = used.data.find((r: any) =>
-          r?._id_prescription && String(r._id_prescription) !== rxId && !r.medtransferdatetime);
-        return other
-          ? `ตะกร้านี้ถูกใช้งานอยู่ (ตะกร้า ${basket.no}, ใบสั่งยา ${other.prescriptionno ?? other._id_prescription})`
-          : null;
-      });
-      usedCheck.catch(() => {}); // judged below; no unhandled rejection while the badge dialog is open
+      // No "basket in use" lookup here: the server needs 4-16 s for it. pairingBlocked() still
+      // refuses a prescription that is closed or already paired to another basket.
       let badged: RegisterUser | undefined;
       if (this.deps.user()?.userID && this.deps.requireBadge?.()) {
         const who = await this.deps.confirmUser?.();
@@ -364,11 +359,6 @@ export class RegisterController {
           return;
         }
         badged = who;
-      }
-      const inUse = await usedCheck;
-      if (inUse) {
-        this.deps.toast.error(inUse);
-        return;
       }
       this.flow.setBasket(basket);
       await this.save(basket, badged);

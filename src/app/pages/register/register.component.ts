@@ -15,6 +15,8 @@ import { BadgeConfirmDialogComponent } from './badge-confirm-dialog.component';
 import { requiresBadgeConfirm } from '../../core/register/device-roles';
 import { RegisterUser } from '../../core/register/register-flow';
 import { createScanBuffer } from '../../core/register/scan-buffer';
+import { BasketReaderService } from '../../core/services/basket-reader.service';
+import { Subscription } from 'rxjs';
 
 @Component({
   selector: 'app-register',
@@ -33,6 +35,8 @@ export class RegisterComponent implements OnInit, OnDestroy {
   private settings = inject(SettingsService);
   private history = inject(HistoryService);
   private updates = inject(UpdateService);
+  private reader = inject(BasketReaderService);
+  private readerSub?: Subscription;
   /** An update must not close the program while a prescription is half-way through pairing/closing. */
   private readonly busyCheck = () => this.c.busy || this.c.closing || (!!this.c.flow.rx && this.c.flow.step === 'scan-basket');
 
@@ -126,6 +130,9 @@ export class RegisterComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.queue.start();
+    // The basket reader (COM port, same as the LED program) sends the tag of the basket put on it.
+    this.readerSub = this.reader.rfid$.subscribe(tag => void this.afterScan(this.c.onBasketTag(tag)));
+    this.reader.start();
     this.updates.setBusyCheck(this.busyCheck);
     this.tick = setInterval(() => this.updateElapsed(), 1000);
     if (this.electron.isElectron) {
@@ -136,6 +143,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.badgeResolve?.(null);
+    this.readerSub?.unsubscribe();
     if (this.tick) clearInterval(this.tick);
     this.updates.clearBusyCheck(this.busyCheck);
   }

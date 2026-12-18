@@ -1,4 +1,4 @@
-import { of, from, throwError, Observable } from 'rxjs';
+import { of, throwError, Observable } from 'rxjs';
 import { RegisterFlow, RegisterController, RegisterDeps } from './register-flow';
 import { RegisterSaveError } from '../services/order.service';
 
@@ -143,7 +143,7 @@ describe('RegisterController', () => {
     const { c, calls, print } = fakes();
     await c.scanGuide('rx1');
     await c.scanBasket('R9');
-    expect(calls).toEqual(['scan rx1', 'findBasket', 'basketRows', 'save', 'paired 1', 'print 2', 'stickers 2', 'refresh']);
+    expect(calls).toEqual(['scan rx1', 'findBasket', 'save', 'paired 1', 'print 2', 'stickers 2', 'refresh']);
     expect(print.printMedicationLabels).toHaveBeenCalledTimes(1);
     expect(c.leftRows().length).toBe(3);
     expect(c.rightRows().length).toBe(2);
@@ -166,36 +166,12 @@ describe('RegisterController', () => {
     expect(order.saveRegister).not.toHaveBeenCalled();
   });
 
-  it('basket holding another open prescription -> error, nothing written', async () => {
-    const { c, order, toast } = fakes({ order: { basketRows: vi.fn(() => of({ status: 200, data: [{ _id_prescription: 'other', basketid: 'R9', medtransferdatetime: null }] })) } });
+  it('does not look up whether the basket is in use (the server needs 4-16 s); the prescription itself is still guarded', async () => {
+    const { c, order } = fakes();
     await c.scanGuide('rx1');
     await c.scanBasket('R9');
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('ตะกร้านี้ถูกใช้งานอยู่'));
-    expect(order.saveRegister).not.toHaveBeenCalled();
-  });
-
-  it('basket left unclosed from an earlier day -> in use, nothing written', async () => {
-    const { c, order, toast } = fakes({ order: { basketRows: vi.fn(() => of({ status: 200, data: [{ _id_prescription: 'old', basketid: 'R9', ordercreatedate: '2026-12-10T03:00:00Z', medtransferdatetime: null }] })) } });
-    await c.scanGuide('rx1');
-    await c.scanBasket('R9');
-    expect(order.basketRows).toHaveBeenCalledWith('R9');
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('ตะกร้านี้ถูกใช้งานอยู่'));
-    expect(order.saveRegister).not.toHaveBeenCalled();
-  });
-
-  it('basket used by an already-closed prescription is free', async () => {
-    const { c, order } = fakes({ order: { basketRows: vi.fn(() => of({ status: 200, data: [{ _id_prescription: 'other', medtransferdatetime: '2026-12-15T08:00:00Z' }] })) } });
-    await c.scanGuide('rx1');
-    await c.scanBasket('R9');
+    expect(order.basketRows).not.toHaveBeenCalled();
     expect(order.saveRegister).toHaveBeenCalledTimes(1);
-  });
-
-  it('basket usage check fails -> nothing written', async () => {
-    const { c, order, toast } = fakes({ order: { basketRows: vi.fn(() => throwError(() => new Error('down'))) } });
-    await c.scanGuide('rx1');
-    await c.scanBasket('R9');
-    expect(toast.error).toHaveBeenCalled();
-    expect(order.saveRegister).not.toHaveBeenCalled();
   });
 
   it('first write fails -> error, no stickers, nothing ticked, cannot close', async () => {
@@ -363,23 +339,6 @@ describe('RegisterController', () => {
       expect(f.order.saveRegister.mock.calls[0][2]).toEqual(badge);
       expect(f.print.printMedicationLabels).toHaveBeenCalledTimes(1);
       expect(f.history.add.mock.calls.map((x: any) => [x[0].action, x[0].userID])).toEqual([['pair', 'u7'], ['sticker', 'u7']]);
-    });
-
-    it('the slow in-use lookup runs while the badge is scanned, and still blocks a basket in use', async () => {
-      const order: string[] = [];
-      let release!: (v: any) => void;
-      const slow = new Promise<any>(r => { release = r; });
-      const f = fakes({ order: { basketRows: vi.fn(() => { order.push('lookup'); return from(slow); }) } });
-      f.deps.requireBadge = () => true;
-      f.deps.confirmUser = vi.fn(async () => { order.push('badge'); return badge; });
-      await f.c.scanGuide('rx1');
-      const run = f.c.scanBasket('R9');
-      await new Promise(r => setTimeout(r, 0));
-      expect(order).toEqual(['lookup', 'badge']); // the dialog does not wait for the lookup
-      release({ status: 200, data: [{ _id_prescription: 'other', medtransferdatetime: null, prescriptionno: 'X1' }] });
-      await run;
-      expect(f.order.saveRegister).not.toHaveBeenCalled();
-      expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('ถูกใช้งานอยู่'));
     });
 
     it('cancelled badge scan writes and prints nothing and frees the basket scan', async () => {
@@ -955,5 +914,21 @@ describe('RegisterController reprint target and confirmation', () => {
     expect(c.flow.rx).toBe(before.rx);
     expect(c.flow.basket).toBe(before.basket);
     expect(c.pendingBasket).toBe(before.pending);
+  });
+});
+
+describe('basket reader tag', () => {
+  it('a tag scans the basket when a prescription is waiting for one', async () => {
+    const f = fakes();
+    await f.c.scanGuide('rx1');
+    await f.c.onBasketTag('R9');
+    expect(f.order.saveRegister).toHaveBeenCalledTimes(1);
+  });
+
+  it('a tag with no prescription loaded only says so', async () => {
+    const f = fakes();
+    await f.c.onBasketTag('R9');
+    expect(f.order.findBasket).not.toHaveBeenCalled();
+    expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('สแกนใบนำทางก่อน'));
   });
 });
