@@ -98,10 +98,10 @@
                   <span>คิว {{ rx.qn }}</span>
                 </span>
               }
-              @if (isPremiumRx) {
+              @if (specialRxType; as sp) {
                 <span class="premium-pill">
                   <i class="fas fa-crown" aria-hidden="true"></i>
-                  PREMIUM
+                  {{ sp === 'PRE' ? 'PREMIUM' : 'SMC' }}
                 </span>
               }
               <span class="rx-badge">

@@ -41,7 +41,6 @@ export class BasketReaderService {
   private pending = '';
   private retry: ReturnType<typeof setTimeout> | null = null;
   private wanted: ReaderSettings | null = null;
-  private autoTried = false;
 
   private serial(): any {
     if (!this.electron.isElectron) return null;
@@ -60,7 +59,8 @@ export class BasketReaderService {
       if (!s?.portName) return null;
       return {
         portName: String(s.portName),
-        baudRate: s.baudRate === READER_BAUD_AUTO ? READER_BAUD_AUTO : Number(s.baudRate) > 0 ? Number(s.baudRate) : READER_DEFAULT_BAUD,
+        // A port the program picked itself always searches for the speed (2.0.2 saved 57600 with it, which is wrong for some boards).
+        baudRate: s.auto || s.baudRate === READER_BAUD_AUTO ? READER_BAUD_AUTO : Number(s.baudRate) > 0 ? Number(s.baudRate) : READER_DEFAULT_BAUD,
         ...(s.auto ? { auto: true } : {}),
       };
     } catch {
@@ -103,11 +103,18 @@ export class BasketReaderService {
 
   /** Nothing chosen yet: when the computer has exactly one serial port, take it (saved like a manual choice). */
   private async autoPick(): Promise<void> {
-    if (this.autoTried) return;
-    this.autoTried = true;
+    if (this.retry) return; // a look is already scheduled
     const ports = await this.listPorts();
-    if (ports.length !== 1 || this.stored()) return;
-    this.save({ portName: ports[0].path, baudRate: READER_BAUD_AUTO, auto: true });
+    if (this.stored()) return; // chosen meanwhile
+    if (ports.length === 1) {
+      this.save({ portName: ports[0].path, baudRate: READER_BAUD_AUTO, auto: true });
+      return;
+    }
+    // None (adapter not plugged in yet) or several: look again, the cable may be plugged in later.
+    this.retry = setTimeout(() => {
+      this.retry = null;
+      if (!this.wanted && !this.stored()) void this.autoPick();
+    }, RETRY_MS);
   }
 
   /**

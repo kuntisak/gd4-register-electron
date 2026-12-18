@@ -63,7 +63,24 @@ export class ElectronService {
     return this.os?.hostname() ?? '';
   }
 
+  /**
+   * require() of a Node module from the renderer. The packaged page lives in resources/browser (outside
+   * app.asar), so a plain require cannot see the app's node_modules; then the module is taken from
+   * resources/app.asar/node_modules by its full path. In development the plain require works.
+   */
   require(module: string): any {
-    return (window as any).require(module);
+    const req = (window as any).require;
+    try {
+      return req(module);
+    } catch (first) {
+      const root = (window as any).process?.resourcesPath;
+      if (!root) throw first;
+      const sep = /[\\/]$/.test(root) ? '' : '/';
+      try {
+        return req(`${root}${sep}app.asar/node_modules/${module}`);
+      } catch {
+        throw first;
+      }
+    }
   }
 }

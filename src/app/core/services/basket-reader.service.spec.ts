@@ -38,6 +38,24 @@ describe('BasketReaderService auto port', () => {
     expect(svc.stored()).toEqual({ portName: 'COM4', baudRate: 0, auto: true });
   });
 
+  it('looks again later when the cable is plugged in after the program started', async () => {
+    vi.useFakeTimers();
+    try {
+      const list: { path: string }[] = [];
+      const { svc, opened, FakePort } = make(list);
+      svc.start();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(opened).toEqual([]);
+      list.push({ path: 'COM4' });
+      await vi.advanceTimersByTimeAsync(10_500);
+      expect(FakePort.list.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(svc.stored()?.portName).toBe('COM4');
+      svc.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not guess when there are several ports or none', async () => {
     const two = make([{ path: 'COM3' }, { path: 'COM4' }]);
     two.svc.start();
@@ -53,6 +71,14 @@ describe('BasketReaderService auto port', () => {
     await vi.waitFor(() => expect(a.svc.connected()).toBe(true));
     expect(a.opened).toEqual(['COM5']);
     expect(a.svc.stored()?.portName).toBe('COM5');
+  });
+
+  it('a port picked by an older version with a fixed 57600 searches the speed now; a manual choice keeps its speed', () => {
+    localStorage.setItem(READER_STORAGE_KEY, JSON.stringify({ portName: 'COM4', baudRate: 57600, auto: true }));
+    const { svc } = make([{ path: 'COM4' }]);
+    expect(svc.stored()?.baudRate).toBe(0);
+    localStorage.setItem(READER_STORAGE_KEY, JSON.stringify({ portName: 'COM4', baudRate: 57600 }));
+    expect(svc.stored()?.baudRate).toBe(57600);
   });
 
   it('keeps a stored choice and does not look at the port list', () => {

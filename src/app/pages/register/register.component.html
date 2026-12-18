@@ -98,7 +98,7 @@
     <div class="confirm-text">
       <i class="fas fa-list-check" aria-hidden="true"></i>
       <span>
-        กรุณาติ๊กเลือกรายการยาที่ต้องการพิมพ์ซ้ำในตารางด้านขวา
+        กรุณาติ๊กเลือกรายการยาที่ต้องการพิมพ์ซ้ำในตารางด้านขวา แล้วกดปุ่ม <strong>RePrint Sticker</strong> ด้านบน
         @let pickN = c.stickerCount(true);
         @if (pickN > 0) {
         · เลือกแล้ว <strong>{{ pickN }} ดวง</strong>
@@ -106,15 +106,6 @@
       </span>
     </div>
     <div class="confirm-actions">
-      <button type="button" class="btn primary sm" (click)="reprintSticker()"
-        [disabled]="c.busy || c.closing || c.checked.size === 0">
-        @if (c.activeAction === 'reprint-sticker') {
-        <i class="fas fa-spinner fa-spin" aria-hidden="true"></i>
-        } @else {
-        <i class="fas fa-tags" aria-hidden="true"></i>
-        }
-        <span>พิมพ์สติ๊กเกอร์ที่เลือก{{ c.stickerCount(true) > 0 ? ' (' + c.stickerCount(true) + ' ดวง)' : '' }}</span>
-      </button>
       <button type="button" class="btn ghost sm" (click)="clear()"
         [disabled]="c.busy || c.closing">ยกเลิก</button>
     </div>
@@ -176,10 +167,14 @@
     <!-- 2. Active Prescription / Patient Card -->
     <div class="panel rx-panel" [class.has-rx]="!!c.flow.rx" [class.premium]="isPremiumRx">
       @if (c.flow.rx; as rx) {
-      @if (isPremiumRx) {
+      @if (specialRxType; as sp) {
       <div class="premium-alert" role="status" aria-live="polite">
         <i class="fas fa-crown" aria-hidden="true"></i>
+        @if (sp === 'PRE') {
         <span>คิว PREMIUM — ผู้ป่วยคิวพิเศษ</span>
+        } @else {
+        <span>SMC — คลินิกพิเศษ{{ rx.wardname ? ' · ' + rx.wardname : '' }}</span>
+        }
       </div>
       }
       <div class="rx-header">
@@ -189,10 +184,10 @@
               <i class="fas fa-ticket" aria-hidden="true"></i>
               <span>คิว {{ rx.qn || '-' }}</span>
             </span>
-            @if (isPremiumRx) {
+            @if (specialRxType; as sp) {
             <span class="premium-pill">
               <i class="fas fa-crown" aria-hidden="true"></i>
-              PREMIUM
+              {{ sp === 'PRE' ? 'PREMIUM' : 'SMC' }}
             </span>
             }
             <span class="rx-badge" title="เลขที่ใบสั่งยา">

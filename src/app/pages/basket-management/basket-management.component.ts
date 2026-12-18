@@ -67,9 +67,20 @@ export class BasketManagementComponent implements OnInit, OnDestroy {
     return this.history.today().filter(h => h.action === 'basket');
   }
 
-  /** True when the loaded prescription's queue number starts with PRE (Premium queue). */
+  /** Special queue / clinic type: 'PRE' for Premium queue, 'SMC' for SMC queue or SMC clinic, or null. */
+  get specialRxType(): 'PRE' | 'SMC' | null {
+    const rx = this.c.rx;
+    if (!rx) return null;
+    const qn = String(rx.qn ?? '').trim();
+    if (/^PRE/i.test(qn)) return 'PRE';
+    const ward = `${rx.wardname ?? ''} ${rx.wardcode ?? ''}`;
+    if (/^SMC/i.test(qn) || /SMC/i.test(ward)) return 'SMC';
+    return null;
+  }
+
+  /** True when the loaded prescription is PRE (Premium) or SMC queue/clinic. */
   get isPremiumRx(): boolean {
-    return /^PRE/i.test(String(this.c.rx?.qn ?? '').trim());
+    return this.specialRxType !== null;
   }
 
   /** Scanner input anywhere on the page (not inside a text field). */
