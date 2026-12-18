@@ -46,8 +46,9 @@
         <i class="fas fa-tags" aria-hidden="true"></i>
         }
         <span>RePrint Sticker</span>
-        @if (c.checked.size > 0) {
-        <span class="btn-badge">{{ c.checked.size }}</span>
+        @let stickerN = c.stickerCount(true);
+        @if (stickerN > 0) {
+        <span class="btn-badge">{{ stickerN }} ดวง</span>
         }
       </button>
     </div>
@@ -86,6 +87,35 @@
         <span>{{ c.activeAction === 'confirm-reprint' ? 'กำลังพิมพ์...' : 'ยืนยันพิมพ์' }}</span>
       </button>
       <button type="button" class="btn ghost sm" (click)="c.cancelReprint()"
+        [disabled]="c.busy || c.closing">ยกเลิก</button>
+    </div>
+  </section>
+  }
+
+  <!-- Select Stickers to Reprint Callout -->
+  @if (c.awaitingReprintSelection) {
+  <section class="reprint-select-banner" role="status" aria-live="polite">
+    <div class="confirm-text">
+      <i class="fas fa-list-check" aria-hidden="true"></i>
+      <span>
+        กรุณาติ๊กเลือกรายการยาที่ต้องการพิมพ์ซ้ำในตารางด้านขวา
+        @let pickN = c.stickerCount(true);
+        @if (pickN > 0) {
+        · เลือกแล้ว <strong>{{ pickN }} ดวง</strong>
+        }
+      </span>
+    </div>
+    <div class="confirm-actions">
+      <button type="button" class="btn primary sm" (click)="reprintSticker()"
+        [disabled]="c.busy || c.closing || c.checked.size === 0">
+        @if (c.activeAction === 'reprint-sticker') {
+        <i class="fas fa-spinner fa-spin" aria-hidden="true"></i>
+        } @else {
+        <i class="fas fa-tags" aria-hidden="true"></i>
+        }
+        <span>พิมพ์สติ๊กเกอร์ที่เลือก{{ c.stickerCount(true) > 0 ? ' (' + c.stickerCount(true) + ' ดวง)' : '' }}</span>
+      </button>
+      <button type="button" class="btn ghost sm" (click)="clear()"
         [disabled]="c.busy || c.closing">ยกเลิก</button>
     </div>
   </section>
@@ -271,9 +301,22 @@
       <div class="table-card-header">
         <div class="table-title">
           <span class="title-dot" aria-hidden="true"></span>
-          <h3>รายการจัดยา (ยังไม่แตก Pack)</h3>
-          <span class="count-pill">{{ c.leftRows().length }}</span>
+          <h3>รายการยาจากใบสั่งยา (rx_opd)</h3>
+          <span class="count-pill">{{ visibleLeftRows().length }}</span>
         </div>
+
+        @let matchedCount = matchedLeftRows().length;
+        @let totalLeft = c.leftRows().length;
+        @if (matchedCount > 0 && totalLeft > matchedCount) {
+        <div class="left-filter" role="group" aria-label="ตัวกรองรายการยา">
+          <button type="button" class="filter-btn" [class.active]="!showAllLeft" (click)="showAllLeft = false">
+            เฉพาะโซนนี้ ({{ matchedCount }})
+          </button>
+          <button type="button" class="filter-btn" [class.active]="showAllLeft" (click)="showAllLeft = true">
+            ทั้งใบสั่งยา ({{ totalLeft }})
+          </button>
+        </div>
+        }
       </div>
 
       <div class="table-scroll">
@@ -288,9 +331,11 @@
             </tr>
           </thead>
           <tbody>
-            @for (r of c.leftRows(); track r._id ?? r.itemkeyid ?? $index; let i = $index) {
+            @for (r of visibleLeftRows(); track r._id ?? r.itemkeyid ?? $index; let i = $index) {
             @let st = c.packStatus(r);
-            <tr [class.row-warn]="st !== 'ok'">
+            @let noPacksAtAll = c.rightRows().length === 0;
+            <tr [class.row-warn]="st === 'mismatch' || (st === 'missing' && noPacksAtAll)"
+                [class.row-other-zone]="st === 'missing' && !noPacksAtAll">
               <td class="col-seq">
                 <span class="seq-num">{{ r.seq ?? (i + 1) }}</span>
                 @if (st === 'ok') {
@@ -298,12 +343,19 @@
                 } @else if (st === 'mismatch') {
                 <i class="fas fa-triangle-exclamation pack-warn" title="จำนวน Pack ไม่ตรงกับ rx_opd"
                   aria-hidden="true"></i>
-                } @else {
+                } @else if (noPacksAtAll) {
                 <i class="fas fa-circle-xmark pack-miss" title="ยังไม่ถูกแตก Pack" aria-hidden="true"></i>
+                } @else {
+                <i class="fas fa-minus pack-other" title="รายการโซนอื่น (ไม่อยู่ใน Pack โซนนี้)" aria-hidden="true"></i>
                 }
               </td>
               <td class="col-code"><span class="code-text">{{ r.orderitemcode }}</span></td>
-              <td class="col-name" [title]="r.orderitemname">{{ r.orderitemname }}</td>
+              <td class="col-name" [title]="r.orderitemname">
+                <span>{{ r.orderitemname }}</span>
+                @if (st === 'missing' && !noPacksAtAll) {
+                <span class="other-zone-tag">โซนอื่น</span>
+                }
+              </td>
               <td class="col-qty"><strong>{{ r.orderqty }}</strong></td>
               <td class="col-unit">{{ r.orderunitdesc ?? r.orderunitcode }}</td>
             </tr>
@@ -327,7 +379,7 @@
       <div class="table-card-header">
         <div class="table-title">
           <span class="title-dot" aria-hidden="true"></span>
-          <h3>รายการยา packagemaster (แตก Pack แล้ว)</h3>
+          <h3>รายการจัดยาโซนนี้ (แตก Pack แล้ว)</h3>
           <span class="count-pill">{{ c.rightRows().length }}</span>
           @if (c.checked.size > 0) {
           <span class="selected-pill">เลือกแล้ว {{ c.checked.size }}</span>
@@ -375,7 +427,7 @@
               <td class="col-unit">{{ r.orderunitdesc ?? r.orderunitcode }}</td>
               <td class="col-pos">
                 @if (position(r); as pos) {
-                <span class="pos-badge">{{ pos }}</span>
+                <span class="pos-badge" [title]="pos">{{ pos }}</span>
                 } @else {
                 <span class="muted">-</span>
                 }
@@ -398,8 +450,8 @@
   </section>
 
   @if (showBadge) {
-  <app-badge-confirm-dialog [purpose]="badgePurpose" (confirmed)="answerBadge($event)"
-    (cancelled)="answerBadge(null)" />
+  <app-badge-confirm-dialog [purpose]="badgePurpose" [stickerCount]="pendingStickerCount"
+    (confirmed)="answerBadge($event)" (cancelled)="answerBadge(null)" />
   }
 
   @if (showHistory) {

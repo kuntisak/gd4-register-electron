@@ -296,6 +296,38 @@
   }
 }
 
+.reprint-select-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: #eff6ff;
+  border: 1px solid #93c5fd;
+  border-left: 4px solid #2563eb;
+  border-radius: 10px;
+  color: #1e40af;
+  font-size: 1rem;
+
+  .confirm-text {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 600;
+
+    i {
+      color: #2563eb;
+      font-size: 17px;
+    }
+  }
+
+  .confirm-actions {
+    display: flex;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+}
+
 // ── Top 3-Column Dashboard ────────────────────────────────────────────────────
 .top {
   display: grid;
@@ -984,6 +1016,39 @@
   gap: 8px;
 }
 
+.left-filter {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 10px;
+  background: #e2e8f0;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.filter-btn {
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 0.9rem;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+
+  &:hover:not(.active) {
+    color: #0f172a;
+  }
+
+  &.active {
+    background: #ffffff;
+    color: #1e325c;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+  }
+}
+
 .btn-chip {
   display: inline-flex;
   align-items: center;
@@ -1073,6 +1138,28 @@
     }
   }
 
+  tbody tr.row-other-zone {
+    background: #fafbfc;
+
+    td {
+      color: #64748b;
+    }
+
+    .col-qty strong {
+      color: #64748b;
+      font-weight: 600;
+    }
+
+    .code-text {
+      color: #64748b;
+      background: #f1f5f9;
+    }
+
+    &:hover {
+      background: #f1f5f9;
+    }
+  }
+
   tbody tr:not(.empty-row):hover {
     background: #f8fafc;
   }
@@ -1109,6 +1196,7 @@
     .pack-ok { color: #10b981; font-size: 14px; margin-left: 4px; }
     .pack-warn { color: #d97706; font-size: 14px; margin-left: 4px; }
     .pack-miss { color: #dc2626; font-size: 14px; margin-left: 4px; }
+    .pack-other { color: #94a3b8; font-size: 12px; margin-left: 4px; }
   }
 
   .col-seq-sm {
@@ -1154,6 +1242,18 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .other-zone-tag {
+    display: inline-block;
+    margin-left: 8px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #e2e8f0;
+    color: #475569;
+    font-size: 0.78rem;
+    font-weight: 700;
+    vertical-align: middle;
   }
 
   .col-qty {

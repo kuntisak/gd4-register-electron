@@ -2,6 +2,7 @@ import { Observable, firstValueFrom } from 'rxjs';
 import { normalizeScan } from './scan-buffer';
 import { RegisterSaveError } from '../services/order.service';
 import type { HistoryEntry } from './history';
+import { isManualZone } from './device-roles';
 
 export type FlowStep = 'scan-guide' | 'scan-basket' | 'ready-to-close';
 export type Basket = { rfid: string; no: number };
@@ -83,6 +84,8 @@ export interface RegisterDeps {
   printStickers?(): boolean;
   /** Asks for a badge scan; null = cancelled. */
   confirmUser?(purpose?: 'prepare' | 'close'): Promise<RegisterUser | null>;
+  /** Yes/no question to the operator. Absent = yes. */
+  ask?(message: string): Promise<boolean>;
 }
 
 const errText = (e: any) => e?.message || String(e ?? 'unknown error');
@@ -153,6 +156,8 @@ export class RegisterController {
   activeAction: RegisterAction | null = null;
   /** Basket whose save failed at step 2; retrySave() resends it. */
   pendingBasket: Basket | null = null;
+  /** True when an already-prepared order was reopened to let the operator pick specific stickers to reprint. */
+  awaitingReprintSelection = false;
   checked = new Set<string>();
 
   constructor(private deps: RegisterDeps) {}
@@ -200,6 +205,14 @@ export class RegisterController {
     }
     return out;
   }
+
+  /** Number of merged stickers that will be printed (all rows or only checked rows). */
+  stickerCount(checkedOnly = false): number {
+    const rx = this.flow.rx;
+    if (!rx) return 0;
+    const pick = checkedOnly ? this.rows().filter(r => this.checked.has(String(r._id))) : this.rows();
+    return this.stickerLabels(rx, pick).length;
+  }
   /** Original prescription drugs from rx_opd (before pack splitting), sorted by seq. */
   leftRows(): any[] {
     const list: any[] = this.flow.rx?.drugs ?? [];
@@ -242,6 +255,7 @@ export class RegisterController {
     if (this.busy || this.closing) return;
     this.flow.reset();
     this.pendingBasket = null;
+    this.awaitingReprintSelection = false;
     this.clearReprint();
     this.checked = new Set();
     this.clearProgress();
@@ -338,6 +352,7 @@ export class RegisterController {
     }
     this.busy = true;
     this.activeAction = 'scan-guide';
+    let askStickers = false;
     this.setProgress(opts?.auto ? 'กำลังโหลดใบถัดไป...' : 'กำลังค้นหาใบสั่งยา...', 1, 1);
     try {
       const rx = await this.findPrescription(code);
@@ -357,6 +372,7 @@ export class RegisterController {
         return;
       }
       this.flow.loadPrescription(rx);
+      this.awaitingReprintSelection = false;
       this.clearReprint();
       this.checked = new Set();
       if (withBasket.length > 0) {
@@ -366,7 +382,12 @@ export class RegisterController {
           // Fully registered earlier (e.g. before a restart): show as paired, never save again.
           this.flow.markPaired();
           this.selectAll();
-          this.deps.toast.error(`ใบสั่งยานี้จับคู่ตะกร้า ${basket.no} แล้ว กด ปิดงาน เพื่อปิดงาน`);
+          if (this.deps.requireBadge?.() && (this.deps.printStickers?.() ?? true)) {
+            // Manual zones (SE-MED, CD-med): scanning a paired guide again means "print my stickers".
+            askStickers = true;
+          } else {
+            this.deps.toast.error(`ใบสั่งยานี้จับคู่ตะกร้า ${basket.no} แล้ว กด ปิดงาน เพื่อปิดงาน`);
+          }
         } else {
           // Rows written, prescription not (step-2 failure before a restart): same as a pending retry.
           this.pendingBasket = basket;
@@ -380,6 +401,15 @@ export class RegisterController {
       this.busy = false;
       this.activeAction = null;
       this.clearProgress();
+    }
+    if (askStickers) {
+      const state = await this.checkAlreadyPrepared();
+      if (state === 'first-time') {
+        await this.reprintStickers({ finish: true });
+      } else if (state === 'select-to-reprint') {
+        this.selectNone();
+        this.awaitingReprintSelection = true;
+      }
     }
   }
 
@@ -612,8 +642,8 @@ export class RegisterController {
    */
   private async markSeMedJobs(rx: any, actor: RegisterUser): Promise<void> {
     if (!this.deps.requireBadge?.() || !this.deps.order.markJobDone) return;
-    const isSeMed = (r: any) => [r?.shelfzone, r?.shelfname].some(v => String(v ?? '').trim().toUpperCase() === 'SE-MED');
-    const pending = (rx.packagemaster ?? []).filter((p: any) => p?._id && isSeMed(p) && !p.jobdatetime);
+    const isManual = (r: any) => isManualZone(r?.shelfzone) || isManualZone(r?.shelfname);
+    const pending = (rx.packagemaster ?? []).filter((p: any) => p?._id && isManual(p) && !p.jobdatetime);
     let failed = 0;
     for (const row of pending) {
       try {
@@ -622,10 +652,10 @@ export class RegisterController {
         row.jobdatetime = res.data?.[0]?.jobdatetime ?? new Date().toISOString();
       } catch (e) {
         failed++;
-        console.error('Register SE-MED job save error:', e);
+        console.error('Register job save error:', e);
       }
     }
-    if (failed > 0) this.deps.toast.error(`บันทึกงานจัดยา SE-MED ไม่สำเร็จ ${failed} รายการ (พิมพ์สติ๊กเกอร์และจับคู่ตะกร้าแล้ว)`);
+    if (failed > 0) this.deps.toast.error(`บันทึกงานจัดยาไม่สำเร็จ ${failed} รายการ (พิมพ์สติ๊กเกอร์และจับคู่ตะกร้าแล้ว)`);
   }
 
   private record(action: HistoryEntry['action'], rx: any, basketNo?: number, by?: RegisterUser | null): void {
@@ -752,7 +782,37 @@ export class RegisterController {
   }
 
   /** Reprint stickers of the ticked rows of the loaded prescription. Not counted again. */
-  async reprintStickers(): Promise<void> {
+  /**
+   * A paired guide scanned again on a manual zone:
+   * - Not yet prepared on this zone -> 'first-time' (print all and mark job done immediately).
+   * - Already prepared -> tell who and when and ask whether to pick stickers to reprint.
+   *   "Yes" returns 'select-to-reprint' (keeps the order on screen with nothing ticked so the operator picks rows).
+   *   "No" releases the screen and returns 'cancelled'.
+   */
+  private async checkAlreadyPrepared(): Promise<'first-time' | 'select-to-reprint' | 'cancelled'> {
+    const done = this.rows().filter(p => (isManualZone(p?.shelfzone) || isManualZone(p?.shelfname)) && p?.jobdatetime);
+    if (done.length === 0) return 'first-time';
+    if (!this.deps.ask) return 'select-to-reprint';
+    const first = done[0];
+    const who = String(first.jobusername ?? first.jobuserid ?? '').trim();
+    let when = '';
+    const t = new Date(first.jobdatetime);
+    if (!Number.isNaN(t.getTime())) when = t.toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' });
+    const by = [who && `โดย ${who}`, when && `เมื่อ ${when}`].filter(Boolean).join(' ');
+    const yes = await this.deps.ask(`ใบสั่งยานี้ถูกจัดไปแล้ว${by ? ' ' + by : ''}\nต้องการเลือกรายการเพื่อปริ้นสติ๊กเกอร์ซ้ำหรือไม่?`);
+    if (!yes) {
+      if (this.deps.nextAfterPrint?.()) this.releaseScreen();
+      void this.deps.queue.refresh();
+      return 'cancelled';
+    }
+    return 'select-to-reprint';
+  }
+
+  /**
+   * Prints the stickers of the checked rows (asks the preparer's badge on manual zones).
+   * `finish`: a paired guide was scanned again - after printing the job is recorded and the next order comes.
+   */
+  async reprintStickers(opts?: { finish?: boolean }): Promise<void> {
     if (this.busy || this.closing) return;
     const rx = this.flow.rx;
     const labels = this.stickerLabels(rx, this.rows().filter(r => this.checked.has(String(r._id))));
@@ -778,7 +838,13 @@ export class RegisterController {
       const out = await this.deps.print.printMedicationLabels(labels);
       if (!out?.success) throw new Error(out?.error || 'print failed');
       this.deps.toast.success(`พิมพ์สติ๊กเกอร์ซ้ำ ${labels.length} ดวงแล้ว`);
+      this.awaitingReprintSelection = false;
       this.record('sticker', rx, this.flow.basket?.no, by);
+      if (opts?.finish) {
+        if (by?.userID) await this.markSeMedJobs(rx, by);
+        if (this.deps.nextAfterPrint?.()) this.releaseScreen();
+        void this.deps.queue.refresh();
+      }
     } catch (e) {
       console.error('Register reprint sticker error:', e);
       this.deps.toast.error(`พิมพ์สติ๊กเกอร์ซ้ำไม่สำเร็จ: ${errText(e)}`);
@@ -797,6 +863,7 @@ export class RegisterController {
   /** Pairing and stickers are done: the next prescription can come. The job itself stays open on the server. */
   private releaseScreen(): void {
     this.flow.reset();
+    this.awaitingReprintSelection = false;
     this.clearReprint();
     this.checked = new Set();
   }

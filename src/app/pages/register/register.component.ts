@@ -17,6 +17,7 @@ import { RegisterUser } from '../../core/register/register-flow';
 import { createScanBuffer } from '../../core/register/scan-buffer';
 import { BasketReaderService } from '../../core/services/basket-reader.service';
 import { Subscription } from 'rxjs';
+import { inlineConfirm } from '../../shared/utils/inline-confirm';
 
 @Component({
   selector: 'app-register',
@@ -62,6 +63,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
     nextAfterPrint: () => true,
     printStickers: () => this.requireBadge,
     confirmUser: purpose => this.askBadge(purpose),
+    ask: message => inlineConfirm(message),
   });
 
   /** This computer has the SE-MED device: the preparing pharmacist must scan a badge. */
@@ -100,10 +102,14 @@ export class RegisterComponent implements OnInit, OnDestroy {
   }
 
   badgePurpose: 'prepare' | 'close' = 'prepare';
+  pendingStickerCount = 0;
 
   askBadge(purpose: 'prepare' | 'close' = 'prepare'): Promise<RegisterUser | null> {
     this.badgeResolve?.(null);
     this.badgePurpose = purpose;
+    this.pendingStickerCount = purpose === 'prepare'
+      ? (this.c.stickerCount(true) || this.c.stickerCount(false))
+      : 0;
     this.showBadge = true;
     return new Promise(resolve => { this.badgeResolve = resolve; });
   }
@@ -117,6 +123,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
 
   guideCode = '';
   basketCode = '';
+  showAllLeft = false;
   showHistory = false;
   historyRows: HistoryEntry[] = [];
   elapsed = '00:00';
@@ -196,6 +203,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
     this.c.clear();
     this.guideCode = '';
     this.basketCode = '';
+    this.showAllLeft = false;
     this.loadedAt = 0;
     this.elapsed = '00:00';
     this.focusGuide();
@@ -219,9 +227,31 @@ export class RegisterComponent implements OnInit, OnDestroy {
     this.queue.setAuto(!this.queue.autoOn());
   }
 
-  /** Shelf position, same text as the guide sheet's location: "LED-B1 | 304". */
+  /** Left-table rows that have a matching pack in this zone's packagemaster. */
+  matchedLeftRows(): any[] {
+    return this.c.leftRows().filter(r => this.c.packStatus(r) !== 'missing');
+  }
+
+  /** Left-table rows displayed: matched items first (aligned with right table); hides other-zone rows unless toggled. */
+  visibleLeftRows(): any[] {
+    const all = this.c.leftRows();
+    if (!all.length) return [];
+    const matched: any[] = [];
+    const others: any[] = [];
+    for (const r of all) {
+      if (this.c.packStatus(r) === 'missing') others.push(r);
+      else matched.push(r);
+    }
+    if (!matched.length) return all;
+    return this.showAllLeft ? [...matched, ...others] : matched;
+  }
+
+  /** Shelf position, e.g. "LED-B1 | 304", collapsing identical zone/name like "CDMed2 | CDMed2" -> "CDMed2". */
   position(row: any): string {
-    return [row?.shelfzone, row?.shelfname].filter(Boolean).join(' | ');
+    const zone = String(row?.shelfzone ?? '').trim();
+    const name = String(row?.shelfname ?? '').trim();
+    if (zone && name && zone.toUpperCase() === name.toUpperCase()) return zone;
+    return [zone, name].filter(Boolean).join(' | ');
   }
 
   isChecked(row: any): boolean {
@@ -236,6 +266,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
       this.loadedAt = Date.now();
       this.guideCode = f.rx._id;
       this.basketCode = '';
+      this.showAllLeft = false;
     }
     if (f.basket) this.basketCode = String(f.basket.no);
     // A lookup that did not advance leaves its text in the input; the next scan would be appended to it.

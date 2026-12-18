@@ -1,11 +1,18 @@
-/** deviceName whose computers must confirm the preparing pharmacist with a badge scan. */
-export const BADGE_CONFIRM_DEVICE = 'SE-MED';
+/**
+ * Zones without LED cabinets where the pharmacist prepares the drugs by hand: SE-MED and the CD-med zones
+ * (CDMed, CDMed2 ...). Computers of these zones confirm who prepared with a badge scan, print stickers and
+ * record the job themselves. Case, spaces and a dash are ignored.
+ */
+export function isManualZone(name: unknown): boolean {
+  if (typeof name !== 'string') return false;
+  return /^(SE-?MED|CD-?MED\d*)$/.test(name.replace(/\s+/g, '').toUpperCase());
+}
 
 /**
- * True when one of this computer's own device rows is the SE-MED device (case and spaces ignored).
+ * True when one of this computer's own device rows is a manual zone (SE-MED or CD-med).
  * `rows` are the `device/all` rows of this computer; anything else gives false.
  */
 export function requiresBadgeConfirm(rows: unknown): boolean {
   if (!Array.isArray(rows)) return false;
-  return rows.some(r => typeof r?.deviceName === 'string' && r.deviceName.trim().toUpperCase() === BADGE_CONFIRM_DEVICE);
+  return rows.some(r => isManualZone(r?.deviceName));
 }

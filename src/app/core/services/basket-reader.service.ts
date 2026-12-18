@@ -6,6 +6,8 @@ import { extractFrames } from '../register/reader-frames';
 export interface ReaderSettings {
   portName: string;
   baudRate: number;
+  /** Picked by the program (the only port at the time), not by the operator: may move to the new port when the adapter changes. */
+  auto?: boolean;
 }
 
 export const READER_STORAGE_KEY = 'registerBasketReader';
@@ -28,6 +30,7 @@ export class BasketReaderService {
   private pending = '';
   private retry: ReturnType<typeof setTimeout> | null = null;
   private wanted: ReaderSettings | null = null;
+  private autoTried = false;
 
   private serial(): any {
     if (!this.electron.isElectron) return null;
@@ -44,7 +47,11 @@ export class BasketReaderService {
     try {
       const s = JSON.parse(localStorage.getItem(READER_STORAGE_KEY) ?? 'null');
       if (!s?.portName) return null;
-      return { portName: String(s.portName), baudRate: Number(s.baudRate) > 0 ? Number(s.baudRate) : READER_DEFAULT_BAUD };
+      return {
+        portName: String(s.portName),
+        baudRate: Number(s.baudRate) > 0 ? Number(s.baudRate) : READER_DEFAULT_BAUD,
+        ...(s.auto ? { auto: true } : {}),
+      };
     } catch {
       return null;
     }
@@ -73,8 +80,37 @@ export class BasketReaderService {
   start(): void {
     this.wanted = this.stored();
     this.portName.set(this.wanted?.portName ?? '');
-    if (!this.wanted || this.port) return; // already open or opening
-    this.open(this.wanted);
+    if (!this.wanted) {
+      void this.autoPick();
+      return;
+    }
+    if (this.port) return; // already open or opening
+    void this.followAutoPort().then(moved => {
+      if (!moved && this.wanted && !this.port) this.open(this.wanted);
+    });
+  }
+
+  /** Nothing chosen yet: when the computer has exactly one serial port, take it (saved like a manual choice). */
+  private async autoPick(): Promise<void> {
+    if (this.autoTried) return;
+    this.autoTried = true;
+    const ports = await this.listPorts();
+    if (ports.length !== 1 || this.stored()) return;
+    this.save({ portName: ports[0].path, baudRate: READER_DEFAULT_BAUD, auto: true });
+  }
+
+  /**
+   * A port the program picked itself that is gone (adapter replugged as another COM number): when exactly one port
+   * exists now, follow it. A port the operator chose is never changed.
+   */
+  private async followAutoPort(): Promise<boolean> {
+    const w = this.wanted;
+    if (!w?.auto) return false;
+    const ports = await this.listPorts();
+    if (ports.length !== 1 || ports.some(p => p.path === w.portName)) return false;
+    if (this.wanted !== w) return false;
+    this.save({ portName: ports[0].path, baudRate: w.baudRate, auto: true });
+    return true;
   }
 
   stop(): void {
@@ -127,8 +163,10 @@ export class BasketReaderService {
 
   private schedule(): void {
     if (!this.wanted || this.retry) return;
-    this.retry = setTimeout(() => {
+    this.retry = setTimeout(async () => {
       this.retry = null;
+      if (!this.wanted || this.port) return;
+      if (await this.followAutoPort()) return;
       if (this.wanted && !this.port) this.open(this.wanted);
     }, RETRY_MS);
   }

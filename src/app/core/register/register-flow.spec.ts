@@ -1022,7 +1022,80 @@ describe('SE-MED job record', () => {
   it('a failed job write is told, and the pairing and stickers stand', async () => {
     const mark = vi.fn(() => of({ status: 400, data: 'x' }));
     const f = await paired(true, mark);
-    expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('บันทึกงานจัดยา SE-MED ไม่สำเร็จ 1'));
+    expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('บันทึกงานจัดยาไม่สำเร็จ 1'));
+    expect(f.c.flow.step).toBe('ready-to-close');
+  });
+});
+
+describe('scanning a paired guide again on a manual zone', () => {
+  const badge = { userID: 'u9', userName: 'Pharm', name: 'Pharm' } as any;
+  const pairedRx = () => ({
+    ...RX, regisdatetime: '2026-12-15T08:00:00Z',
+    packagemaster: [{ _id: 'a', basketid: 'R9', basketno: '9', shelfzone: 'CDMed2' }, { _id: 'b', basketid: 'R9', basketno: '9', shelfzone: 'CDMed2' }],
+  });
+
+  it('asks the badge, prints the stickers, records the job and frees the screen', async () => {
+    const f = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [pairedRx()] })) } });
+    f.deps.requireBadge = () => true;
+    f.deps.nextAfterPrint = () => true;
+    f.deps.confirmUser = vi.fn(async () => badge);
+    f.deps.order.markJobDone = vi.fn(() => of({ status: 200, data: [{ jobdatetime: '2026-12-18T03:00:00Z' }] }));
+    await f.c.scanGuide('rx1');
+    expect(f.deps.confirmUser).toHaveBeenCalledTimes(1);
+    expect(f.print.printMedicationLabels).toHaveBeenCalledTimes(1);
+    expect(f.deps.order.markJobDone).toHaveBeenCalledTimes(2);
+    expect(f.c.flow.step).toBe('scan-guide');
+  });
+
+  it('already prepared: tells who and asks; yes lets operator pick items to reprint, no leaves the order alone', async () => {
+    const prepared = () => {
+      const rx = pairedRx();
+      Object.assign(rx.packagemaster[0], { jobdatetime: '2026-12-18T03:00:00Z', jobusername: 'Somchai' });
+      return rx;
+    };
+    // Declining releases the screen without printing.
+    {
+      const f = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [prepared()] })) } });
+      f.deps.requireBadge = () => true;
+      f.deps.nextAfterPrint = () => true;
+      f.deps.confirmUser = vi.fn(async () => badge);
+      f.deps.ask = vi.fn(async () => false);
+      await f.c.scanGuide('rx1');
+      expect(f.deps.ask).toHaveBeenCalledWith(expect.stringContaining('Somchai'));
+      expect(f.print.printMedicationLabels).not.toHaveBeenCalled();
+      expect(f.deps.confirmUser).not.toHaveBeenCalled();
+      expect(f.c.flow.step).toBe('scan-guide');
+    }
+    // Accepting keeps the order open with nothing ticked so the operator selects specific stickers to reprint.
+    {
+      const f = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [prepared()] })) } });
+      f.deps.requireBadge = () => true;
+      f.deps.nextAfterPrint = () => true;
+      f.deps.confirmUser = vi.fn(async () => badge);
+      f.deps.ask = vi.fn(async () => true);
+      await f.c.scanGuide('rx1');
+      expect(f.deps.ask).toHaveBeenCalledWith(expect.stringContaining('Somchai'));
+      expect(f.print.printMedicationLabels).not.toHaveBeenCalled();
+      expect(f.c.flow.step).toBe('ready-to-close');
+      expect(f.c.checked.size).toBe(0);
+      expect(f.c.awaitingReprintSelection).toBe(true);
+
+      // Operator picks only item 'a' and clicks RePrint Sticker.
+      f.c.toggle('a');
+      await f.c.reprintStickers();
+      expect(f.deps.confirmUser).toHaveBeenCalledTimes(1);
+      expect(f.print.printMedicationLabels).toHaveBeenCalledTimes(1);
+      expect((f.print.printMedicationLabels as any).mock.calls[0][0]).toHaveLength(1);
+      expect(f.c.awaitingReprintSelection).toBe(false);
+    }
+  });
+
+  it('no badge: nothing is printed and the job stays on screen', async () => {
+    const f = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [pairedRx()] })) } });
+    f.deps.requireBadge = () => true;
+    f.deps.confirmUser = vi.fn(async () => null);
+    await f.c.scanGuide('rx1');
+    expect(f.print.printMedicationLabels).not.toHaveBeenCalled();
     expect(f.c.flow.step).toBe('ready-to-close');
   });
 });
