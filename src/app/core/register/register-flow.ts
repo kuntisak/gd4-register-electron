@@ -73,7 +73,7 @@ export interface RegisterDeps {
   /** Stickers are printed after pairing (SE-MED only). Absent = yes. Off: the basket is saved and the screen goes back to waiting for work. */
   printStickers?(): boolean;
   /** Asks for a badge scan; null = cancelled. */
-  confirmUser?(): Promise<RegisterUser | null>;
+  confirmUser?(purpose?: 'prepare' | 'close'): Promise<RegisterUser | null>;
 }
 
 const errText = (e: any) => e?.message || String(e ?? 'unknown error');
@@ -705,12 +705,12 @@ export class RegisterController {
       this.deps.toast.error('ไม่พบผู้ใช้งาน กรุณาเข้าสู่ระบบใหม่');
       return false;
     }
-    if (this.deps.requireBadge?.()) {
-      // SE-MED: whoever closes the job is the person who scans the badge.
+    if (this.deps.confirmUser) {
+      // Every zone: whoever closes the job is the person who scans the badge.
       this.busy = true;
       let who: RegisterUser | null | undefined;
       try {
-        who = await this.deps.confirmUser?.();
+        who = await this.deps.confirmUser('close');
       } finally {
         this.busy = false;
       }

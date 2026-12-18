@@ -1,4 +1,4 @@
-import { Component, ElementRef, EventEmitter, Output, ViewChild, AfterViewInit, inject } from '@angular/core';
+import { Component, ElementRef, EventEmitter, Input, Output, ViewChild, AfterViewInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../core/services/auth.service';
 import { RegisterUser } from '../../core/register/register-flow';
@@ -13,9 +13,9 @@ import { RegisterUser } from '../../core/register/register-flow';
   imports: [FormsModule],
   template: `
     <div class="overlay">
-      <div class="card" role="dialog" aria-label="ยืนยันผู้จัดยา">
-        <h3>ยืนยันผู้จัดยา</h3>
-        <p>สแกนบัตรบุคลากรของผู้จัดยา ก่อนบันทึกตะกร้าและพิมพ์สติ๊กเกอร์</p>
+      <div class="card" role="dialog" [attr.aria-label]="purpose === 'close' ? 'ยืนยันผู้ปิดงาน' : 'ยืนยันผู้จัดยา'">
+        <h3>{{ purpose === 'close' ? 'ยืนยันผู้ปิดงาน' : 'ยืนยันผู้จัดยา' }}</h3>
+        <p>{{ purpose === 'close' ? 'สแกนบัตรบุคลากรของผู้ปิดงาน ก่อนปิดงาน' : 'สแกนบัตรบุคลากรของผู้จัดยา ก่อนบันทึกตะกร้าและพิมพ์สติ๊กเกอร์' }}</p>
         <input #box class="scan" type="password" autocomplete="off" [(ngModel)]="code" [disabled]="busy"
                placeholder="สแกนบัตร" (keydown.enter)="submit()" (keydown.escape)="cancelled.emit()">
         @if (error) { <div class="err">{{ error }}</div> }
@@ -37,6 +37,7 @@ import { RegisterUser } from '../../core/register/register-flow';
   `],
 })
 export class BadgeConfirmDialogComponent implements AfterViewInit {
+  @Input() purpose: 'prepare' | 'close' = 'prepare';
   private auth = inject(AuthService);
   @ViewChild('box') box?: ElementRef<HTMLInputElement>;
   @Output() confirmed = new EventEmitter<RegisterUser>();

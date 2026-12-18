@@ -315,7 +315,7 @@
   </section>
 
   @if (showBadge) {
-    <app-badge-confirm-dialog (confirmed)="answerBadge($event)" (cancelled)="answerBadge(null)" />
+    <app-badge-confirm-dialog [purpose]="badgePurpose" (confirmed)="answerBadge($event)" (cancelled)="answerBadge(null)" />
   }
 
   @if (showHistory) {

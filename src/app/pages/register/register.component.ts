@@ -61,7 +61,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
     requireBadge: () => this.requireBadge,
     nextAfterPrint: () => true,
     printStickers: () => this.requireBadge,
-    confirmUser: () => this.askBadge(),
+    confirmUser: purpose => this.askBadge(purpose),
   });
 
   /** This computer has the SE-MED device: the preparing pharmacist must scan a badge. */
@@ -99,8 +99,11 @@ export class RegisterComponent implements OnInit, OnDestroy {
     void this.afterScan(c.scanGuide(id));
   }
 
-  askBadge(): Promise<RegisterUser | null> {
+  badgePurpose: 'prepare' | 'close' = 'prepare';
+
+  askBadge(purpose: 'prepare' | 'close' = 'prepare'): Promise<RegisterUser | null> {
     this.badgeResolve?.(null);
+    this.badgePurpose = purpose;
     this.showBadge = true;
     return new Promise(resolve => { this.badgeResolve = resolve; });
   }
