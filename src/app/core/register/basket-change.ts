@@ -53,6 +53,13 @@ export class BasketChangeController {
     this.newBasket = null;
   }
 
+  /** A basket tag from the reader: it can only mean the new basket. */
+  async onBasketTag(tag: string): Promise<void> {
+    if (this.step === 'scan-basket') return this.scanBasket(tag);
+    if (this.busy) return;
+    this.deps.toast.error(this.step === 'confirm' ? 'เลือกตะกร้าใหม่แล้ว กรุณากดยืนยัน หรือยกเลิก' : 'กรุณาสแกนใบสั่งยาก่อนสแกนตะกร้าใหม่');
+  }
+
   async onScan(raw: string): Promise<void> {
     if (this.step === 'scan-rx') return this.loadPrescription(raw);
     if (this.step === 'scan-basket') return this.scanBasket(raw);

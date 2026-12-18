@@ -50,6 +50,16 @@ describe('BasketChangeController', () => {
     expect(c.rx).toBeNull();
   });
 
+  it('a reader tag is the new basket once the prescription is loaded, and only says so before that', async () => {
+    const { c, order, toast } = fakes();
+    await c.onBasketTag('R9');
+    expect(order.findBasket).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('สแกนใบสั่งยาก่อน'));
+    await c.onScan('rx1');
+    await c.onBasketTag('R9');
+    expect(c.step).toBe('confirm');
+  });
+
   it('prescription not found -> error, no basket step', async () => {
     const { c, toast } = fakes({ scanGuideSheet: vi.fn(() => of({ status: 200, data: [] })), reprintRows: vi.fn(() => of({ status: 200, data: [] })) });
     await c.onScan('zzz');

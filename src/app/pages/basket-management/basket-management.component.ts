@@ -1,4 +1,6 @@
-import { Component, ElementRef, HostListener, OnInit, ViewChild, inject } from '@angular/core';
+import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
+import { Subscription } from 'rxjs';
+import { BasketReaderService } from '../../core/services/basket-reader.service';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { OrderService } from '../../core/services/order.service';
@@ -16,7 +18,9 @@ import { createScanBuffer } from '../../core/register/scan-buffer';
   templateUrl: './basket-management.component.html',
   styleUrl: './basket-management.component.scss'
 })
-export class BasketManagementComponent implements OnInit {
+export class BasketManagementComponent implements OnInit, OnDestroy {
+  private reader = inject(BasketReaderService);
+  private readerSub?: Subscription;
   private order = inject(OrderService);
   private toast = inject(ToastService);
   private settings = inject(SettingsService);
@@ -40,7 +44,13 @@ export class BasketManagementComponent implements OnInit {
 
   ngOnInit(): void {
     void this.history.ready();
+    // Basket reader (COM port): the tag of the basket put on it is the new basket.
+    this.readerSub = this.reader.rfid$.subscribe(tag => void this.after(this.c.onBasketTag(tag)));
     this.focus();
+  }
+
+  ngOnDestroy(): void {
+    this.readerSub?.unsubscribe();
   }
 
   /** Today's basket changes on this machine (newest first). */
