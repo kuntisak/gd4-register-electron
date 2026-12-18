@@ -64,10 +64,15 @@ export class UpdateService {
   }
 
   /** Manual check (e.g. clicking the version number). */
-  async checkNow() {
-    if (!this.electron.isElectron) return;
+  async checkNow(opts: { quiet?: boolean } = {}): Promise<UpdateInfo | undefined> {
+    if (!this.electron.isElectron) return undefined;
     try {
       const r: UpdateInfo = await this.electron.ipcRenderer.invoke('updater:check');
+      if (opts.quiet) {
+        if (r.updateAvailable) { this.dismissed.set(true); this.info.set(r); }
+        else this.info.set(r);
+        return r;
+      }
       if (r.error) {
         this.toast.warning(`ไม่สามารถตรวจสอบการอัปเดตได้: ${r.error}`, 6000);
       } else if (r.updateAvailable) {
@@ -76,9 +81,12 @@ export class UpdateService {
       } else {
         this.toast.info(`ใช้งานเวอร์ชันล่าสุดแล้ว (v${r.currentVersion})`);
       }
+      return r;
     } catch {
       // updater is not registered in development
+      if (opts.quiet) return { updateAvailable: false, currentVersion: '', error: 'การอัปเดตอัตโนมัติไม่ทำงานในโหมดพัฒนา' };
       this.toast.info('การอัปเดตอัตโนมัติไม่ทำงานในโหมดพัฒนา');
+      return undefined;
     }
   }
 

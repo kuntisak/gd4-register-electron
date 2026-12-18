@@ -69,18 +69,20 @@ describe('HeaderComponent computer badge', () => {
     return { fixture, http, badge };
   }
 
-  it('the version badge and the menu item both ask for an update check', async () => {
+  it('the version badge and the menu item both open the update info dialog', async () => {
     const name = signal('PC-A');
     const { fixture } = await setup(name);
-    const checkNow = vi.spyOn(TestBed.inject(UpdateService), 'checkNow').mockResolvedValue();
+    vi.spyOn(TestBed.inject(UpdateService), 'checkNow').mockResolvedValue(undefined);
     fixture.componentInstance.appVersion = '2.0.0';
     fixture.detectChanges();
     const badge = fixture.nativeElement.querySelector('button.version-badge') as HTMLButtonElement;
     expect(badge.textContent!.trim()).toBe('v2.0.0');
+    expect(fixture.componentInstance.showUpdateInfo).toBe(false);
     badge.click();
-    expect(checkNow).toHaveBeenCalledTimes(1);
+    expect(fixture.componentInstance.showUpdateInfo).toBe(true);
+    fixture.componentInstance.showUpdateInfo = false;
     fixture.componentInstance.checkUpdate();
-    expect(checkNow).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance.showUpdateInfo).toBe(true);
   });
 
   it('shows the computer name until devices are known (or when the lookup fails) and follows settings changes', async () => {

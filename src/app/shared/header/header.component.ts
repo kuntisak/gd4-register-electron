@@ -7,6 +7,7 @@ import { SettingsService } from '../../core/services/settings.service';
 import { RegisterQueueService } from '../../core/services/register-queue.service';
 import { OrderService } from '../../core/services/order.service';
 import { UpdateService } from '../../core/services/update.service';
+import { UpdateInfoDialogComponent } from '../components/update-info-dialog/update-info-dialog.component';
 import { BasketReaderService } from '../../core/services/basket-reader.service';
 import { DeviceItem, zoneDeviceItems } from '../../core/register/device-names';
 
@@ -25,7 +26,7 @@ export function pingHost(serverUrl: string): string {
 
 @Component({
   selector: 'app-header',
-  imports: [CommonModule, RouterLink, RouterLinkActive],
+  imports: [CommonModule, RouterLink, RouterLinkActive, UpdateInfoDialogComponent],
   templateUrl: './header.component.html',
   styleUrl: './header.component.scss',
   standalone: true
@@ -36,6 +37,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
   isNetworkConnected: boolean = false;
   showSubmenu: boolean = false;
   appVersion = '';
+  showUpdateInfo = false;
 
   MY: any
   private pingInterval: any;
@@ -139,7 +141,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
 
   /** Version badge / menu item: ask the update server now (the banner appears if a newer version exists). */
   checkUpdate(): void {
-    void this.updates.checkNow();
+    this.showUpdateInfo = true;
   }
 
   closeApp() {
