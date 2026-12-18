@@ -290,18 +290,23 @@ $header-height: 72px;
   gap: 12px;
 
   .version-badge {
-    padding: 6px 12px;
-    color: rgba(255, 255, 255, 0.55);
-    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 6px 14px;
+    color: rgba(255, 255, 255, 0.78);
+    font-size: 13px;
     font-weight: 700;
-    letter-spacing: 0.5px;
-    background: none;
+    letter-spacing: 0.4px;
+    background: transparent;
     border: 0;
-    border-radius: 6px;
+    border-radius: 999px;
     cursor: pointer;
     text-transform: none;
+    white-space: nowrap;
+    transition: background 0.2s, color 0.2s;
 
-    &:hover { color: #fff; background: rgba(255, 255, 255, 0.12); }
+    &:hover { color: #fff; background: rgba(255, 255, 255, 0.14); }
   }
 
   .menu-version {
