@@ -1,4 +1,4 @@
-import { of, throwError, Observable } from 'rxjs';
+import { of, from, throwError, Observable } from 'rxjs';
 import { RegisterFlow, RegisterController, RegisterDeps } from './register-flow';
 import { RegisterSaveError } from '../services/order.service';
 
@@ -333,6 +333,23 @@ describe('RegisterController', () => {
       expect(f.order.saveRegister.mock.calls[0][2]).toEqual(badge);
       expect(f.print.printMedicationLabels).toHaveBeenCalledTimes(1);
       expect(f.history.add.mock.calls.map((x: any) => [x[0].action, x[0].userID])).toEqual([['pair', 'u7'], ['sticker', 'u7']]);
+    });
+
+    it('the slow in-use lookup runs while the badge is scanned, and still blocks a basket in use', async () => {
+      const order: string[] = [];
+      let release!: (v: any) => void;
+      const slow = new Promise<any>(r => { release = r; });
+      const f = fakes({ order: { basketRows: vi.fn(() => { order.push('lookup'); return from(slow); }) } });
+      f.deps.requireBadge = () => true;
+      f.deps.confirmUser = vi.fn(async () => { order.push('badge'); return badge; });
+      await f.c.scanGuide('rx1');
+      const run = f.c.scanBasket('R9');
+      await new Promise(r => setTimeout(r, 0));
+      expect(order).toEqual(['lookup', 'badge']); // the dialog does not wait for the lookup
+      release({ status: 200, data: [{ _id_prescription: 'other', medtransferdatetime: null, prescriptionno: 'X1' }] });
+      await run;
+      expect(f.order.saveRegister).not.toHaveBeenCalled();
+      expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('ถูกใช้งานอยู่'));
     });
 
     it('cancelled badge scan writes and prints nothing and frees the basket scan', async () => {

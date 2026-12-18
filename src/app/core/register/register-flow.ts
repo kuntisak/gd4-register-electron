@@ -342,19 +342,34 @@ export class RegisterController {
       }
       // The basket master does not say whether a basket is in use: look at the latest
       // round of rows carrying this basket (any day). Any row of another, unclosed
-      // prescription = in use.
-      const used = await firstValueFrom(this.deps.order.basketRows(basket.rfid));
-      if (used?.status !== 200 || !Array.isArray(used.data)) {
-        throw new Error('ตรวจสอบตะกร้าไม่สำเร็จ');
+      // prescription = in use. The server needs 4-16 s for this lookup, so it runs while the
+      // badge is being scanned (SE-MED) and is judged before anything is written.
+      const rxId = String(this.flow.rx._id);
+      const usedCheck = firstValueFrom(this.deps.order.basketRows(basket.rfid)).then(used => {
+        if (used?.status !== 200 || !Array.isArray(used.data)) throw new Error('ตรวจสอบตะกร้าไม่สำเร็จ');
+        const other = used.data.find((r: any) =>
+          r?._id_prescription && String(r._id_prescription) !== rxId && !r.medtransferdatetime);
+        return other
+          ? `ตะกร้านี้ถูกใช้งานอยู่ (ตะกร้า ${basket.no}, ใบสั่งยา ${other.prescriptionno ?? other._id_prescription})`
+          : null;
+      });
+      usedCheck.catch(() => {}); // judged below; no unhandled rejection while the badge dialog is open
+      let badged: RegisterUser | undefined;
+      if (this.deps.user()?.userID && this.deps.requireBadge?.()) {
+        const who = await this.deps.confirmUser?.();
+        if (!who?.userID) {
+          this.deps.toast.error('ยกเลิก: ต้องสแกนบัตรผู้จัดยาก่อนบันทึกตะกร้าและพิมพ์สติ๊กเกอร์');
+          return;
+        }
+        badged = who;
       }
-      const other = used.data.find((r: any) =>
-        r?._id_prescription && String(r._id_prescription) !== String(this.flow.rx._id) && !r.medtransferdatetime);
-      if (other) {
-        this.deps.toast.error(`ตะกร้านี้ถูกใช้งานอยู่ (ตะกร้า ${basket.no}, ใบสั่งยา ${other.prescriptionno ?? other._id_prescription})`);
+      const inUse = await usedCheck;
+      if (inUse) {
+        this.deps.toast.error(inUse);
         return;
       }
       this.flow.setBasket(basket);
-      await this.save(basket);
+      await this.save(basket, badged);
     } catch (e) {
       console.error('Register basket error:', e);
       this.deps.toast.error(`ค้นหาตะกร้าไม่สำเร็จ: ${errText(e)}`);
@@ -406,7 +421,7 @@ export class RegisterController {
   }
 
   /** saveRegister (one automatic retry on step 2), then stickers. */
-  private async save(basket: Basket): Promise<void> {
+  private async save(basket: Basket, badged?: RegisterUser): Promise<void> {
     const rx = this.flow.rx;
     let user = this.deps.user();
     if (!user?.userID) {
@@ -414,7 +429,9 @@ export class RegisterController {
       this.deps.toast.error('ไม่พบผู้ใช้งาน กรุณาเข้าสู่ระบบใหม่');
       return;
     }
-    if (this.deps.requireBadge?.()) {
+    if (badged?.userID) {
+      user = badged; // already scanned while the basket lookup was running
+    } else if (this.deps.requireBadge?.()) {
       const who = await this.deps.confirmUser?.();
       if (!who?.userID) {
         // Nothing written, nothing printed: the basket scan can be repeated.
@@ -656,6 +673,7 @@ export class RegisterController {
       this.flow.reset();
       this.clearReprint();
       this.checked = new Set();
+      void this.deps.queue.refresh(); // the next waiting job loads now, not at the next poll
       return true;
     } catch (e) {
       console.error('Register closeJob error:', e);
