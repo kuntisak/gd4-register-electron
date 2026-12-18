@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { BasketReaderService, READER_STORAGE_KEY } from './basket-reader.service';
+import { READER_BAUD_AUTO } from './basket-reader.service';
 import { ElectronService } from './electron/electron.service';
 
 describe('BasketReaderService auto port', () => {
@@ -8,10 +9,17 @@ describe('BasketReaderService auto port', () => {
     class FakePort {
       static list = vi.fn(async () => ports);
       isOpen = false;
+      handlers: Record<string, ((a?: any) => void)[]> = {};
       constructor(public opts: any) {}
-      on() {}
-      open(cb: (e?: any) => void) { opened.push(this.opts.path); this.isOpen = true; cb(); }
-      close() { this.isOpen = false; }
+      on(ev: string, fn: any) { (this.handlers[ev] ??= []).push(fn); }
+      removeAllListeners(ev: string) { delete this.handlers[ev]; }
+      open(cb: (e?: any) => void) {
+        opened.push(this.opts.path);
+        this.isOpen = true;
+        cb();
+        setTimeout(() => (this.handlers['data'] ?? []).forEach(h => h('#|R|0|$')), 10); // the board answers at any speed
+      }
+      close(cb?: () => void) { this.isOpen = false; cb?.(); }
     }
     TestBed.configureTestingModule({
       providers: [{ provide: ElectronService, useValue: { isElectron: true, require: () => ({ SerialPort: FakePort }) } }],
@@ -27,7 +35,7 @@ describe('BasketReaderService auto port', () => {
     svc.start();
     await vi.waitFor(() => expect(svc.connected()).toBe(true));
     expect(opened).toEqual(['COM4']);
-    expect(svc.stored()).toEqual({ portName: 'COM4', baudRate: 57600, auto: true });
+    expect(svc.stored()).toEqual({ portName: 'COM4', baudRate: 0, auto: true });
   });
 
   it('does not guess when there are several ports or none', async () => {
@@ -53,5 +61,68 @@ describe('BasketReaderService auto port', () => {
     svc.start();
     expect(FakePort.list).not.toHaveBeenCalled();
     expect(svc.stored()?.portName).toBe('COM7');
+  });
+});
+
+describe('BasketReaderService baud search', () => {
+  /** A port whose board only talks at `goodBaud`: frames come ~1 s after open at that speed, nothing at others. */
+  function make(goodBaud: number | null) {
+    const opened: number[] = [];
+    const ports: any[] = [];
+    class FakePort {
+      static list = vi.fn(async () => [{ path: 'COM4' }]);
+      isOpen = false;
+      handlers: Record<string, ((a?: any) => void)[]> = {};
+      constructor(public opts: any) { ports.push(this); }
+      on(ev: string, fn: any) { (this.handlers[ev] ??= []).push(fn); }
+      removeAllListeners(ev: string) { delete this.handlers[ev]; }
+      open(cb: (e?: any) => void) {
+        opened.push(this.opts.baudRate);
+        this.isOpen = true;
+        cb();
+        if (this.opts.baudRate === goodBaud) {
+          const tick = () => { if (this.isOpen) { (this.handlers['data'] ?? []).forEach(h => h('#|R|0|$')); setTimeout(tick, 1000); } };
+          setTimeout(tick, 100);
+        }
+      }
+      close(cb?: () => void) { this.isOpen = false; cb?.(); }
+    }
+    TestBed.configureTestingModule({
+      providers: [{ provide: ElectronService, useValue: { isElectron: true, require: () => ({ SerialPort: FakePort }) } }],
+    });
+    return { svc: TestBed.inject(BasketReaderService), opened };
+  }
+
+  beforeEach(() => { vi.useFakeTimers(); localStorage.setItem(READER_STORAGE_KEY, JSON.stringify({ portName: 'COM4', baudRate: READER_BAUD_AUTO })); });
+  afterEach(() => { vi.useRealTimers(); localStorage.removeItem(READER_STORAGE_KEY); });
+
+  it('keeps the first speed that gives a frame', async () => {
+    const { svc, opened } = make(115200);
+    svc.start();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(svc.connected()).toBe(true);
+    expect(svc.activeBaud()).toBe(115200);
+    expect(opened).toEqual([115200]);
+  });
+
+  it('moves on to the next speed after 3 s of silence', async () => {
+    const { svc, opened } = make(57600);
+    svc.start();
+    await vi.advanceTimersByTimeAsync(3000 + 500);
+    expect(svc.probing()).toBe(false);
+    expect(svc.connected()).toBe(true);
+    expect(svc.activeBaud()).toBe(57600);
+    expect(opened).toEqual([115200, 57600]);
+    svc.stop();
+  });
+
+  it('says so when no speed gives a frame, and tries again later', async () => {
+    const { svc, opened } = make(null);
+    svc.start();
+    await vi.advanceTimersByTimeAsync(3000 * 5 + 500);
+    expect(svc.connected()).toBe(false);
+    expect(svc.lastError()).toContain('ไม่พบสัญญาณ');
+    expect(opened.length).toBe(5);
+    svc.stop();
   });
 });

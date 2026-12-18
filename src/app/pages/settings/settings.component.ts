@@ -6,7 +6,7 @@ import { PrintService } from '../../core/services/print.service';
 import { ToastService } from '../../core/services/toast.service';
 import { RegisterQueueService } from '../../core/services/register-queue.service';
 import { ElectronService } from '../../core/services/electron/electron.service';
-import { BasketReaderService, READER_DEFAULT_BAUD } from '../../core/services/basket-reader.service';
+import { BasketReaderService, READER_BAUDS, READER_BAUD_AUTO } from '../../core/services/basket-reader.service';
 import { RegisterSettings } from '../../core/settings/register-settings';
 import {
   DEFAULT_TEMPLATES, LIMITS, TemplateKind, editorText, exportTemplatesJson, parseTemplatesImport,
@@ -77,7 +77,9 @@ export class SettingsComponent implements OnInit, OnDestroy {
   /** Basket reader (COM port). Saved on its own button, not with the settings file: it belongs to this computer. */
   readerPorts: string[] = [];
   readerPort = this.reader.stored()?.portName ?? '';
-  readerBaud = this.reader.stored()?.baudRate ?? READER_DEFAULT_BAUD;
+  readerBaud = this.reader.stored()?.baudRate ?? READER_BAUD_AUTO;
+  readonly readerBauds = READER_BAUDS;
+  readonly readerBaudAuto = READER_BAUD_AUTO;
 
   async loadReaderPorts(): Promise<void> {
     this.readerPorts = (await this.reader.listPorts()).map(p => p.path);
@@ -85,7 +87,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
 
   applyReader(): void {
     const baud = Math.trunc(Number(this.readerBaud));
-    if (this.readerPort && !(baud > 0)) {
+    if (this.readerPort && !(baud >= 0)) {
       this.toast.error('ค่า Baud rate ไม่ถูกต้อง');
       return;
     }

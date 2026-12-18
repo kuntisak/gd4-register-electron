@@ -131,14 +131,18 @@
             </label>
             <label class="field">
               <span class="field-label">Baud rate</span>
-              <input type="number" [(ngModel)]="readerBaud">
+              <select [(ngModel)]="readerBaud">
+                <option [ngValue]="readerBaudAuto">อัตโนมัติ (ลองหา)</option>
+                @for (b of readerBauds; track b) { <option [ngValue]="b">{{ b }}</option> }
+              </select>
             </label>
           </div>
           <div class="head-actions">
             <button type="button" class="btn primary" (click)="applyReader()">ใช้ค่านี้</button>
             <span>
               @if (!reader.portName()) { ยังไม่ได้เปิดใช้ }
-              @else if (reader.connected()) { เชื่อมต่อ {{ reader.portName() }} แล้ว }
+              @else if (reader.probing()) { กำลังหาความเร็วที่บอร์ดส่งข้อมูล (ลองทีละค่า ค่าละ 3 วินาที)... }
+              @else if (reader.connected()) { เชื่อมต่อ {{ reader.portName() }} แล้ว ({{ reader.activeBaud() }} baud) }
               @else { ยังเชื่อมต่อ {{ reader.portName() }} ไม่ได้ (ลองใหม่ทุก 10 วินาที) {{ reader.lastError() }} }
             </span>
           </div>

@@ -5,6 +5,7 @@ import { extractFrames } from '../register/reader-frames';
 
 export interface ReaderSettings {
   portName: string;
+  /** 0 = find it: listen at each common speed until a frame comes. */
   baudRate: number;
   /** Picked by the program (the only port at the time), not by the operator: may move to the new port when the adapter changes. */
   auto?: boolean;
@@ -12,6 +13,11 @@ export interface ReaderSettings {
 
 export const READER_STORAGE_KEY = 'registerBasketReader';
 export const READER_DEFAULT_BAUD = 57600; // same as the LED program
+/** Speeds the board may use (the old Register program used 115200, LED 57600), tried in this order. */
+export const READER_BAUDS = [115200, 57600, 38400, 19200, 9600];
+export const READER_BAUD_AUTO = 0;
+const PROBE_MS = 3000;
+const FRAME_RE = /#\|[A-Za-z]\|[^#$]*\$/;
 const RETRY_MS = 10_000;
 
 /**
@@ -25,6 +31,11 @@ export class BasketReaderService {
   readonly connected = signal(false);
   readonly lastError = signal('');
   readonly portName = signal('');
+  /** Speed the open port runs at (found by the search in auto mode); 0 while none. */
+  readonly activeBaud = signal(0);
+  /** True while the speed search is running. */
+  readonly probing = signal(false);
+  private probeGen = 0;
 
   private port: any = null;
   private pending = '';
@@ -49,7 +60,7 @@ export class BasketReaderService {
       if (!s?.portName) return null;
       return {
         portName: String(s.portName),
-        baudRate: Number(s.baudRate) > 0 ? Number(s.baudRate) : READER_DEFAULT_BAUD,
+        baudRate: s.baudRate === READER_BAUD_AUTO ? READER_BAUD_AUTO : Number(s.baudRate) > 0 ? Number(s.baudRate) : READER_DEFAULT_BAUD,
         ...(s.auto ? { auto: true } : {}),
       };
     } catch {
@@ -96,7 +107,7 @@ export class BasketReaderService {
     this.autoTried = true;
     const ports = await this.listPorts();
     if (ports.length !== 1 || this.stored()) return;
-    this.save({ portName: ports[0].path, baudRate: READER_DEFAULT_BAUD, auto: true });
+    this.save({ portName: ports[0].path, baudRate: READER_BAUD_AUTO, auto: true });
   }
 
   /**
@@ -120,6 +131,9 @@ export class BasketReaderService {
     const p = this.port;
     this.port = null;
     this.pending = '';
+    this.probeGen++;
+    this.probing.set(false);
+    this.activeBaud.set(0);
     this.connected.set(false);
     try {
       if (p?.isOpen) p.close();
@@ -127,13 +141,90 @@ export class BasketReaderService {
   }
 
   private open(s: ReaderSettings): void {
+    if (s.baudRate === READER_BAUD_AUTO) void this.probe(s);
+    else this.openAt(s, s.baudRate);
+  }
+
+  /** Listens at each speed for a frame (the board repeats "#|R|0|$" while idle); the first speed that gives one is kept. */
+  private async probe(s: ReaderSettings): Promise<void> {
+    const SerialPort = this.serial();
+    if (!SerialPort) {
+      this.schedule();
+      return;
+    }
+    const gen = ++this.probeGen;
+    this.probing.set(true);
+    this.port = {}; // marks "busy opening" so start() does not run a second search
+    try {
+      let lastErr = '';
+      for (const baud of READER_BAUDS) {
+        if (gen !== this.probeGen) return;
+        const r = await this.tryBaud(SerialPort, s.portName, baud);
+        if (gen !== this.probeGen) { try { r.port?.close(); } catch { /* stopped meanwhile */ } return; }
+        if (r.port && r.ok) {
+          this.port = r.port;
+          this.activeBaud.set(baud);
+          this.attach(r.port);
+          this.lastError.set('');
+          this.connected.set(true);
+          return;
+        }
+        if (r.err) { lastErr = r.err; break; } // cannot open at all: another speed will not help
+      }
+      this.port = null;
+      this.lastError.set(lastErr ? `เปิดพอร์ต ${s.portName} ไม่ได้: ${lastErr}` : `ไม่พบสัญญาณจากบอร์ดที่ ${s.portName} (ลอง ${READER_BAUDS.join(', ')})`);
+      this.schedule();
+    } finally {
+      if (gen === this.probeGen) this.probing.set(false);
+    }
+  }
+
+  private tryBaud(SerialPort: any, path: string, baud: number): Promise<{ port?: any; ok: boolean; err?: string }> {
+    return new Promise(resolve => {
+      let done = false;
+      const p = new SerialPort({ path, baudRate: baud, parity: 'none', stopBits: 1, autoOpen: false });
+      let text = '';
+      const finish = (ok: boolean, err?: string) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        p.removeAllListeners('data');
+        if (ok) { resolve({ port: p, ok: true }); return; }
+        const closed = () => resolve({ ok: false, err });
+        try { p.isOpen ? p.close(closed) : closed(); } catch { closed(); }
+      };
+      const timer = setTimeout(() => finish(FRAME_RE.test(text)), PROBE_MS);
+      p.on('error', (e: any) => finish(false, String(e?.message ?? e)));
+      p.on('data', (chunk: any) => {
+        text += typeof chunk === 'string' ? chunk : String.fromCharCode(...(chunk as Uint8Array));
+        if (text.length > 2048) text = text.slice(-1024);
+        if (FRAME_RE.test(text)) { this.pending = ''; finish(true); }
+      });
+      p.open((err: any) => { if (err) finish(false, err.message); });
+    });
+  }
+
+  /** The handlers of an open port that stays in use. */
+  private attach(p: any): void {
+    p.on('data', (chunk: any) => this.onData(chunk));
+    p.on('error', (e: any) => this.lastError.set(String(e?.message ?? e)));
+    p.on('close', () => {
+      if (this.port !== p) return;
+      this.port = null;
+      this.activeBaud.set(0);
+      this.connected.set(false);
+      this.schedule();
+    });
+  }
+
+  private openAt(s: ReaderSettings, baudRate: number): void {
     const SerialPort = this.serial();
     if (!SerialPort) {
       this.schedule();
       return;
     }
     try {
-      const p = new SerialPort({ path: s.portName, baudRate: s.baudRate, parity: 'none', stopBits: 1, autoOpen: false });
+      const p = new SerialPort({ path: s.portName, baudRate, parity: 'none', stopBits: 1, autoOpen: false });
       p.on('data', (chunk: any) => this.onData(chunk));
       p.on('error', (e: any) => this.lastError.set(String(e?.message ?? e)));
       p.on('close', () => {
@@ -151,6 +242,7 @@ export class BasketReaderService {
           this.schedule();
         } else {
           this.lastError.set('');
+          this.activeBaud.set(baudRate);
           this.connected.set(true);
         }
       });

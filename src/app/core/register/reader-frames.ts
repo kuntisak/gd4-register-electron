@@ -28,7 +28,8 @@ export function extractFrames(pending: string): FrameResult {
     const parts = buf.slice(start, end + 1).split('|');
     if (parts.length >= 3 && parts[1] === 'R') {
       const tag = normalizeTag(parts[2].replace(/\$$/, ''));
-      if (tag) codes.push(tag);
+      // The reader repeats "#|R|0|$" while no basket is on it: that is "no tag", not a tag.
+      if (tag && tag !== '0') codes.push(tag);
     }
     buf = buf.slice(end + 1);
   }
