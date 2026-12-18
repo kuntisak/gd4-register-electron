@@ -326,6 +326,29 @@ describe('RegisterController', () => {
       expect(f.c.flow.step).toBe('scan-guide');
     });
 
+    it('SE-MED: asks for the badge, and the badge user closes and is recorded', async () => {
+      const badge = { userID: 'u7', userName: 'Pharmacist' };
+      const f = fakes();
+      f.deps.requireBadge = () => true;
+      f.deps.confirmUser = vi.fn(async () => badge);
+      await f.c.scanGuide('rx1');
+      expect(await f.c.close()).toBe(true);
+      expect(f.deps.confirmUser).toHaveBeenCalledTimes(1);
+      expect(f.order.closeJob).toHaveBeenCalledWith('rx1', badge);
+      expect(f.history.add.mock.calls.at(-1)![0]).toMatchObject({ action: 'close', userID: 'u7' });
+    });
+
+    it('SE-MED: no badge scanned, nothing is closed', async () => {
+      const f = fakes();
+      f.deps.requireBadge = () => true;
+      f.deps.confirmUser = vi.fn(async () => null);
+      await f.c.scanGuide('rx1');
+      expect(await f.c.close()).toBe(false);
+      expect(f.order.closeJob).not.toHaveBeenCalled();
+      expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('สแกนบัตร'));
+      expect(f.c.flow.rx?._id).toBe('rx1');
+    });
+
     it('nothing loaded: nothing to close', async () => {
       const f = fakes();
       expect(f.c.canCloseNow()).toBe(false);

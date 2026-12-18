@@ -692,10 +692,25 @@ export class RegisterController {
 
   async close(): Promise<boolean> {
     if (this.closing || this.busy || !this.canCloseNow()) return false;
-    const user = this.deps.user();
+    let user = this.deps.user();
     if (!user?.userID) {
       this.deps.toast.error('ไม่พบผู้ใช้งาน กรุณาเข้าสู่ระบบใหม่');
       return false;
+    }
+    if (this.deps.requireBadge?.()) {
+      // SE-MED: whoever closes the job is the person who scans the badge.
+      this.busy = true;
+      let who: RegisterUser | null | undefined;
+      try {
+        who = await this.deps.confirmUser?.();
+      } finally {
+        this.busy = false;
+      }
+      if (!who?.userID) {
+        this.deps.toast.error('ยกเลิก: ต้องสแกนบัตรผู้ปิดงานก่อนปิดงาน');
+        return false;
+      }
+      user = who;
     }
     return this.finishClose(user);
   }
@@ -711,7 +726,7 @@ export class RegisterController {
         throw new Error(typeof res?.data === 'string' ? res.data : `status ${res?.status}`);
       }
       this.deps.toast.success(`ปิดงาน ใบสั่งยา ${rx.prescriptionno ?? rx._id} แล้ว`);
-      this.record('close', rx, this.flow.basket?.no);
+      this.record('close', rx, this.flow.basket?.no, user);
       this.flow.reset();
       this.clearReprint();
       this.checked = new Set();
