@@ -1022,3 +1022,94 @@ describe('basket reader tag', () => {
     expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('สแกนใบนำทางก่อน'));
   });
 });
+
+describe('RegisterController progress state', () => {
+  beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => {}));
+  afterEach(() => vi.restoreAllMocks());
+
+  it('tracks scanBasket steps in order (with SE-MED badge + stickers) and resets to null on success', async () => {
+    const seen: { label: string; step: number; total: number }[] = [];
+    const snap = (c: RegisterController) => { if (c.progress) seen.push({ ...c.progress }); };
+    let c!: RegisterController;
+    const f = fakes({
+      order: {
+        findBasket: vi.fn(() => { snap(c); return of({ status: 200, data: [BASKET] }); }),
+        reprintRows: vi.fn(() => { snap(c); return of({ status: 200, data: [] }); }),
+        saveRegister: vi.fn(() => { snap(c); return of({ status: 200 }); }),
+      },
+      print: {
+        printMedicationLabels: vi.fn(async () => { snap(c); return { success: true }; }),
+      },
+    });
+    c = f.c;
+    f.deps.requireBadge = () => true;
+    f.deps.confirmUser = vi.fn(async () => { snap(c); return { userID: 'u7', userName: 'Tester' }; });
+
+    expect(c.progress).toBeNull();
+    await c.scanGuide('rx1');
+    expect(c.progress).toBeNull();
+
+    await c.scanBasket('R9');
+    expect(seen).toEqual([
+      { label: 'กำลังค้นหาตะกร้า...', step: 1, total: 6 },
+      { label: 'รอสแกนบัตรผู้จัดยา', step: 2, total: 6 },
+      { label: 'กำลังตรวจสอบใบสั่งยา...', step: 3, total: 6 },
+      { label: 'กำลังบันทึกตะกร้า...', step: 4, total: 6 },
+      { label: 'กำลังตรวจสอบข้อมูล...', step: 5, total: 6 },
+      { label: 'กำลังพิมพ์สติ๊กเกอร์...', step: 6, total: 6 },
+    ]);
+    expect(c.progress).toBeNull();
+    expect(c.activeAction).toBeNull();
+  });
+
+  it('resets progress to null when badge confirmation is cancelled', async () => {
+    let seenDuringBadge: any = null;
+    const f = fakes();
+    f.deps.requireBadge = () => true;
+    f.deps.confirmUser = vi.fn(async () => {
+      seenDuringBadge = f.c.progress ? { ...f.c.progress } : null;
+      return null;
+    });
+
+    await f.c.scanGuide('rx1');
+    await f.c.scanBasket('R9');
+    expect(seenDuringBadge).toEqual({ label: 'รอสแกนบัตรผู้จัดยา', step: 2, total: 6 });
+    expect(f.c.progress).toBeNull();
+    expect(f.c.activeAction).toBeNull();
+  });
+
+  it('resets progress to null when saveRegister or closeJob fails', async () => {
+    const f = fakes({
+      order: {
+        saveRegister: vi.fn(() => throwError(() => new RegisterSaveError('fail', 1))),
+        closeJob: vi.fn(() => throwError(() => new Error('close fail'))),
+      },
+    });
+    await f.c.scanGuide('rx1');
+    await f.c.scanBasket('R9');
+    expect(f.c.progress).toBeNull();
+    expect(f.c.activeAction).toBeNull();
+
+    await f.c.close();
+    expect(f.c.progress).toBeNull();
+    expect(f.c.activeAction).toBeNull();
+  });
+
+  it('sets scanGuide auto label and close progress, then resets to null', async () => {
+    const labels: string[] = [];
+    let c!: RegisterController;
+    const f = fakes({
+      order: {
+        scanGuideSheet: vi.fn(() => { if (c.progress) labels.push(c.progress.label); return of({ status: 200, data: [structuredClone(RX)] }); }),
+        closeJob: vi.fn(() => { if (c.progress) labels.push(c.progress.label); return of({ status: 200 }); }),
+      },
+    });
+    c = f.c;
+    await c.scanGuide('rx1', { auto: true });
+    expect(c.progress).toBeNull();
+    await c.scanBasket('R9');
+    await c.close();
+    expect(labels).toEqual(['กำลังโหลดใบถัดไป...', 'กำลังปิดงาน...']);
+    expect(c.progress).toBeNull();
+  });
+});

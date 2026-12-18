@@ -219,4 +219,29 @@ describe('BasketChangeController', () => {
     await bad.c.confirm();
     expect(bad.history.add).not.toHaveBeenCalled();
   });
+
+  it('tracks progress for load, scanBasket and confirm, and clears to null on success or error', async () => {
+    const labels: string[] = [];
+    let c!: BasketChangeController;
+    const f = fakes({
+      scanGuideSheet: vi.fn(() => { if (c.progress) labels.push(c.progress.label); return of({ status: 200, data: [RX()] }); }),
+      findBasket: vi.fn(() => { if (c.progress) labels.push(c.progress.label); return of({ status: 200, data: [NEW] }); }),
+      changeBasket: vi.fn(() => { if (c.progress) labels.push(c.progress.label); return of({ status: 200 }); }),
+    });
+    c = f.c;
+    await c.onScan('rx1');
+    expect(c.progress).toBeNull();
+    await c.onScan('R9');
+    expect(c.progress).toBeNull();
+    await c.confirm();
+    expect(c.progress).toBeNull();
+    expect(labels).toEqual(['กำลังค้นหาใบสั่งยา...', 'กำลังค้นหาตะกร้า...', 'กำลังเปลี่ยนตะกร้า...']);
+
+    const fail = fakes({ changeBasket: vi.fn(() => throwError(() => new Error('err'))) });
+    await fail.c.onScan('rx1');
+    await fail.c.onScan('R9');
+    await fail.c.confirm();
+    expect(fail.c.progress).toBeNull();
+    expect(fail.c.activeAction).toBeNull();
+  });
 });

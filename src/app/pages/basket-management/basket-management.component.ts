@@ -40,22 +40,36 @@ export class BasketManagementComponent implements OnInit, OnDestroy {
 
   rxCode = '';
   basketCode = '';
+  slowProgress = false;
+  private tick?: ReturnType<typeof setInterval>;
   private scanner = createScanBuffer(code => void this.after(this.c.onScan(code)));
 
   ngOnInit(): void {
     void this.history.ready();
     // Basket reader (COM port): the tag of the basket put on it is the new basket.
     this.readerSub = this.reader.rfid$.subscribe(tag => void this.after(this.c.onBasketTag(tag)));
+    this.tick = setInterval(() => this.updateSlowProgress(), 1000);
     this.focus();
   }
 
   ngOnDestroy(): void {
     this.readerSub?.unsubscribe();
+    if (this.tick) clearInterval(this.tick);
+  }
+
+  private updateSlowProgress(): void {
+    this.slowProgress = !!this.c.progress && this.c.progressStartedAt > 0
+      && (Date.now() - this.c.progressStartedAt >= 5000);
   }
 
   /** Today's basket changes on this machine (newest first). */
   get recentChanges(): HistoryEntry[] {
     return this.history.today().filter(h => h.action === 'basket');
+  }
+
+  /** True when the loaded prescription's queue number starts with PRE (Premium queue). */
+  get isPremiumRx(): boolean {
+    return /^PRE/i.test(String(this.c.rx?.qn ?? '').trim());
   }
 
   /** Scanner input anywhere on the page (not inside a text field). */
@@ -76,6 +90,7 @@ export class BasketManagementComponent implements OnInit, OnDestroy {
 
   async confirm(): Promise<void> {
     if (await this.c.confirm()) this.clear();
+    this.updateSlowProgress();
     this.focus();
   }
 
@@ -103,6 +118,7 @@ export class BasketManagementComponent implements OnInit, OnDestroy {
     // A lookup that did not advance leaves its text in the input; the next scan would be appended to it.
     if (this.c.step === 'scan-rx' && !this.c.rx) this.rxCode = '';
     if (this.c.step === 'scan-basket' && !this.c.newBasket) this.basketCode = '';
+    this.updateSlowProgress();
     this.focus();
   }
 

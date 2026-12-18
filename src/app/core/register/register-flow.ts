@@ -6,6 +6,15 @@ import type { HistoryEntry } from './history';
 export type FlowStep = 'scan-guide' | 'scan-basket' | 'ready-to-close';
 export type Basket = { rfid: string; no: number };
 export type RegisterUser = { userID: string; userName: string };
+export type ProgressState = { label: string; step: number; total: number };
+export type RegisterAction =
+  | 'scan-guide'
+  | 'scan-basket'
+  | 'retry-save'
+  | 'reprint-guide'
+  | 'confirm-reprint'
+  | 'reprint-sticker'
+  | 'close';
 
 /** State of one prescription on the Register page: guide -> basket -> close. */
 export class RegisterFlow {
@@ -136,11 +145,27 @@ export class RegisterController {
   readonly flow = new RegisterFlow();
   busy = false;
   closing = false;
+  /** Current in-flight step for UI feedback; always cleared to null in finally. */
+  progress: ProgressState | null = null;
+  /** Timestamp (ms) when the current progress step started (0 when idle). */
+  progressStartedAt = 0;
+  /** Which action button is currently waiting on server/printer (for button spinners). */
+  activeAction: RegisterAction | null = null;
   /** Basket whose save failed at step 2; retrySave() resends it. */
   pendingBasket: Basket | null = null;
   checked = new Set<string>();
 
   constructor(private deps: RegisterDeps) {}
+
+  private setProgress(label: string, step: number, total: number): void {
+    this.progress = { label, step, total };
+    this.progressStartedAt = Date.now();
+  }
+
+  private clearProgress(): void {
+    this.progress = null;
+    this.progressStartedAt = 0;
+  }
 
   private rows(): any[] {
     return this.flow.rx?.packagemaster ?? [];
@@ -189,6 +214,7 @@ export class RegisterController {
     this.pendingBasket = null;
     this.clearReprint();
     this.checked = new Set();
+    this.clearProgress();
   }
   selectAll(): void {
     this.checked = new Set(this.rightRows().map(r => String(r._id)));
@@ -272,7 +298,7 @@ export class RegisterController {
     return rxFromPackageRows(id, rows, code);
   }
 
-  async scanGuide(raw: string): Promise<void> {
+  async scanGuide(raw: string, opts?: { auto?: boolean }): Promise<void> {
     const code = normalizeScan(raw);
     if (!code || this.busy || this.closing) return;
     const blocked = this.guideBlocked();
@@ -281,6 +307,8 @@ export class RegisterController {
       return;
     }
     this.busy = true;
+    this.activeAction = 'scan-guide';
+    this.setProgress(opts?.auto ? 'กำลังโหลดใบถัดไป...' : 'กำลังค้นหาใบสั่งยา...', 1, 1);
     try {
       const rx = await this.findPrescription(code);
       if (!rx?._id) {
@@ -320,6 +348,8 @@ export class RegisterController {
       this.deps.toast.error(`ค้นหาใบสั่งยาไม่สำเร็จ: ${errText(e)}`);
     } finally {
       this.busy = false;
+      this.activeAction = null;
+      this.clearProgress();
     }
   }
 
@@ -344,7 +374,13 @@ export class RegisterController {
       this.deps.toast.error('ใบสั่งยานี้มีตะกร้าอยู่แล้ว');
       return;
     }
+    const needBadge = !!(this.deps.user()?.userID && this.deps.requireBadge?.());
+    const willPrint = this.deps.printStickers?.() ?? true;
+    const totalSteps = 4 + (needBadge ? 1 : 0) + (willPrint ? 1 : 0);
+    let step = 1;
     this.busy = true;
+    this.activeAction = 'scan-basket';
+    this.setProgress('กำลังค้นหาตะกร้า...', step, totalSteps);
     try {
       const res = await firstValueFrom(this.deps.order.findBasket(code));
       const found = res?.status === 200 ? res.data?.[0] : null;
@@ -361,6 +397,8 @@ export class RegisterController {
       // refuses a prescription that is closed or already paired to another basket.
       let badged: RegisterUser | undefined;
       if (this.deps.user()?.userID && this.deps.requireBadge?.()) {
+        step++;
+        this.setProgress('รอสแกนบัตรผู้จัดยา', step, totalSteps);
         const who = await this.deps.confirmUser?.();
         if (!who?.userID) {
           this.deps.toast.error('ยกเลิก: ต้องสแกนบัตรผู้จัดยาก่อนบันทึกตะกร้าและพิมพ์สติ๊กเกอร์');
@@ -369,23 +407,31 @@ export class RegisterController {
         badged = who;
       }
       this.flow.setBasket(basket);
-      await this.save(basket, badged);
+      await this.save(basket, badged, { step, total: totalSteps });
     } catch (e) {
       console.error('Register basket error:', e);
       this.deps.toast.error(`ค้นหาตะกร้าไม่สำเร็จ: ${errText(e)}`);
     } finally {
       this.busy = false;
+      this.activeAction = null;
+      this.clearProgress();
     }
   }
 
   async retrySave(): Promise<void> {
     const basket = this.pendingBasket;
     if (!basket || this.busy || this.closing) return;
+    const needBadge = !!(this.deps.user()?.userID && this.deps.requireBadge?.());
+    const willPrint = this.deps.printStickers?.() ?? true;
+    const totalSteps = 3 + (needBadge ? 1 : 0) + (willPrint ? 1 : 0);
     this.busy = true;
+    this.activeAction = 'retry-save';
     try {
-      await this.save(basket);
+      await this.save(basket, undefined, { step: 0, total: totalSteps });
     } finally {
       this.busy = false;
+      this.activeAction = null;
+      this.clearProgress();
     }
   }
 
@@ -421,8 +467,14 @@ export class RegisterController {
   }
 
   /** saveRegister (one automatic retry on step 2), then stickers. */
-  private async save(basket: Basket, badged?: RegisterUser): Promise<void> {
+  private async save(basket: Basket, badged?: RegisterUser, prog?: { step: number; total: number }): Promise<void> {
     const rx = this.flow.rx;
+    let step = prog?.step ?? 0;
+    const total = prog?.total ?? (3 + (this.deps.printStickers?.() ?? true ? 1 : 0));
+    const advance = (label: string) => {
+      step = Math.min(step + 1, total);
+      this.setProgress(label, step, total);
+    };
     let user = this.deps.user();
     if (!user?.userID) {
       this.flow.basket = null;
@@ -432,6 +484,7 @@ export class RegisterController {
     if (badged?.userID) {
       user = badged; // already scanned while the basket lookup was running
     } else if (this.deps.requireBadge?.()) {
+      advance('รอสแกนบัตรผู้จัดยา');
       const who = await this.deps.confirmUser?.();
       if (!who?.userID) {
         // Nothing written, nothing printed: the basket scan can be repeated.
@@ -442,6 +495,7 @@ export class RegisterController {
       user = who;
     }
     const actor = user;
+    advance('กำลังตรวจสอบใบสั่งยา...');
     const blocked = await this.pairingBlocked(rx._id, basket);
     if (blocked) {
       this.flow.basket = null;
@@ -449,6 +503,7 @@ export class RegisterController {
       this.deps.toast.error(blocked);
       return;
     }
+    advance('กำลังบันทึกตะกร้า...');
     // Render the stickers while the basket is being saved (nothing on a sticker depends on the basket).
     const stickers = this.deps.printStickers?.() ?? true;
     const early = this.rows().map(drug => ({ rx, drug }));
@@ -475,6 +530,7 @@ export class RegisterController {
       }
       return;
     }
+    advance('กำลังตรวจสอบข้อมูล...');
     if (!(await this.pairingVerified(rx._id, basket))) {
       dropPrep();
       this.pendingBasket = basket;
@@ -494,6 +550,7 @@ export class RegisterController {
       void this.deps.queue.refresh();
       return;
     }
+    advance('กำลังพิมพ์สติ๊กเกอร์...');
     const labels = this.rows().map(drug => ({ rx, drug }));
     try {
       let res: { success: boolean; error?: string; expired?: boolean } | undefined;
@@ -578,6 +635,8 @@ export class RegisterController {
       return;
     }
     this.busy = true;
+    this.activeAction = 'reprint-guide';
+    this.setProgress('กำลังค้นหาใบสั่งยา...', 1, code ? 1 : 2);
     try {
       let id: string;
       let fallbackRows: any[] = [];
@@ -617,12 +676,15 @@ export class RegisterController {
         this.pendingReprint = rx; // replaces an earlier one; confirmed by the operator
         return;
       }
+      this.setProgress('กำลังพิมพ์ใบนำทาง...', 2, 2);
       await this.printReprint(rx);
     } catch (e) {
       console.error('Register reprint guide error:', e);
       this.deps.toast.error(`พิมพ์ใบนำทางซ้ำไม่สำเร็จ: ${errText(e)}`);
     } finally {
       this.busy = false;
+      this.activeAction = null;
+      this.clearProgress();
     }
   }
 
@@ -631,6 +693,8 @@ export class RegisterController {
     const rx = this.pendingReprint;
     if (!rx || this.busy || this.closing) return;
     this.busy = true;
+    this.activeAction = 'confirm-reprint';
+    this.setProgress('กำลังพิมพ์ใบนำทาง...', 1, 1);
     try {
       await this.printReprint(rx);
     } catch (e) {
@@ -638,6 +702,8 @@ export class RegisterController {
       this.deps.toast.error(`พิมพ์ใบนำทางซ้ำไม่สำเร็จ: ${errText(e)}`);
     } finally {
       this.busy = false;
+      this.activeAction = null;
+      this.clearProgress();
     }
   }
 
@@ -664,16 +730,21 @@ export class RegisterController {
       this.deps.toast.error('กรุณาเลือกรายการยาที่ต้องการพิมพ์สติ๊กเกอร์');
       return;
     }
+    const needBadge = !!this.deps.requireBadge?.();
+    const total = needBadge ? 2 : 1;
     this.busy = true;
+    this.activeAction = 'reprint-sticker';
     try {
       let by: RegisterUser | null = null;
-      if (this.deps.requireBadge?.()) {
+      if (needBadge) {
+        this.setProgress('รอสแกนบัตรผู้จัดยา', 1, total);
         by = (await this.deps.confirmUser?.()) ?? null;
         if (!by?.userID) {
           this.deps.toast.error('ยกเลิก: ต้องสแกนบัตรผู้จัดยาก่อนพิมพ์สติ๊กเกอร์');
           return;
         }
       }
+      this.setProgress('กำลังพิมพ์สติ๊กเกอร์...', total, total);
       const out = await this.deps.print.printMedicationLabels(labels);
       if (!out?.success) throw new Error(out?.error || 'print failed');
       this.deps.toast.success(`พิมพ์สติ๊กเกอร์ซ้ำ ${labels.length} ดวงแล้ว`);
@@ -683,6 +754,8 @@ export class RegisterController {
       this.deps.toast.error(`พิมพ์สติ๊กเกอร์ซ้ำไม่สำเร็จ: ${errText(e)}`);
     } finally {
       this.busy = false;
+      this.activeAction = null;
+      this.clearProgress();
     }
   }
 
@@ -708,11 +781,15 @@ export class RegisterController {
     if (this.deps.confirmUser) {
       // Every zone: whoever closes the job is the person who scans the badge.
       this.busy = true;
+      this.activeAction = 'close';
+      this.setProgress('รอสแกนบัตรผู้ปิดงาน', 1, 2);
       let who: RegisterUser | null | undefined;
       try {
         who = await this.deps.confirmUser('close');
       } finally {
         this.busy = false;
+        this.activeAction = null;
+        this.clearProgress();
       }
       if (!who?.userID) {
         this.deps.toast.error('ยกเลิก: ต้องสแกนบัตรผู้ปิดงานก่อนปิดงาน');
@@ -720,13 +797,15 @@ export class RegisterController {
       }
       user = who;
     }
-    return this.finishClose(user);
+    return this.finishClose(user, this.deps.confirmUser ? { step: 2, total: 2 } : { step: 1, total: 1 });
   }
 
   /** orderendjob for the loaded prescription (caller has checked canClose and the user). */
-  private async finishClose(user: RegisterUser): Promise<boolean> {
+  private async finishClose(user: RegisterUser, prog: { step: number; total: number } = { step: 1, total: 1 }): Promise<boolean> {
     if (this.closing || !(this.flow.canClose() || this.flow.canDiscard())) return false;
     this.closing = true;
+    this.activeAction = 'close';
+    this.setProgress('กำลังปิดงาน...', prog.step, prog.total);
     try {
       const rx = this.flow.rx;
       const res = await firstValueFrom(this.deps.order.closeJob(rx._id, user));
@@ -746,6 +825,8 @@ export class RegisterController {
       return false;
     } finally {
       this.closing = false;
+      this.activeAction = null;
+      this.clearProgress();
     }
   }
 }

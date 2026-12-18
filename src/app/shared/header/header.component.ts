@@ -44,7 +44,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
 
   private auth = inject(AuthService)
   private settings = inject(SettingsService);
-  private queue = inject(RegisterQueueService);
+  readonly queue = inject(RegisterQueueService);
   readonly reader = inject(BasketReaderService);
   showShutdownConfirm: boolean = false;
   assetPath: string = '';

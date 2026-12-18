@@ -7,7 +7,7 @@ import { JsondbService } from './jsondb.service';
 import { AuthService } from './auth.service';
 import { PrintLog } from '../register/print-log';
 import { HistoryService } from '../register/history';
-import { nextToPrint } from '../register/queue-poller';
+import { nextToPrint, pickNextRx } from '../register/queue-poller';
 import { SequentialRunner } from '../register/sequential-runner';
 
 export interface QueueCounts { waiting: number; total: number; stickers: number; }
@@ -37,6 +37,12 @@ export class RegisterQueueService {
 
   readonly offline = signal(false);
   readonly autoOn = signal(this.settings.settings().autoReceive);
+  /** True while a queue poll (initial load or periodic refresh) is in flight. */
+  readonly refreshing = signal(false);
+  /** Becomes true after the first queue poll finishes (used for initial loading copy). */
+  readonly initialized = signal(false);
+  /** Incremented after every completed poll so the UI can restart the auto-poll progress bar. */
+  readonly pollTick = signal(0);
   /** First waiting prescription of the last poll (a new object each poll), or null. Read only. */
   readonly head = signal<any | null>(null);
   readonly counts = signal<QueueCounts>({ waiting: 0, total: 0, stickers: 0 });
@@ -59,14 +65,19 @@ export class RegisterQueueService {
     this.timer = null;
     this.gen++;
     this.polling = false;
+    this.refreshing.set(false);
     this.shelfCodes = [];
     if (wasRunning) this.arm();
   }
 
-  private arm(): void {
+  /** Current polling interval in milliseconds (matches the armed timer). */
+  pollIntervalMs(): number {
     const s = this.settings.settings().pollSeconds;
-    // A non-finite value would make setInterval fire continuously; mergeWithDefaults guarantees >= 3.
-    const ms = (Number.isFinite(s) ? Math.max(3, s) : 10) * 1000;
+    return (Number.isFinite(s) ? Math.max(3, s) : 10) * 1000;
+  }
+
+  private arm(): void {
+    const ms = this.pollIntervalMs();
     this.timer = setInterval(() => void this.refresh(), ms);
     void this.refresh();
   }
@@ -76,6 +87,8 @@ export class RegisterQueueService {
     this.timer = null;
     this.gen++;
     this.polling = false;
+    this.refreshing.set(false);
+    this.initialized.set(false);
     this.rerun = false;
     this.resetAuto = true;
     this.shelfCodes = [];
@@ -106,6 +119,7 @@ export class RegisterQueueService {
       return;
     }
     this.polling = true;
+    this.refreshing.set(true);
     const gen = this.gen;
     try {
       await this.ensureLog();
@@ -113,7 +127,7 @@ export class RegisterQueueService {
       const name = this.settings.computerName();
       const userId = this.auth?.getUser()?.userID ? String(this.auth.getUser().userID) : '';
       const ms = Math.min(Math.max(this.settings.settings().pollSeconds * 1000 || 0, 5000), 8000);
-      const [next, counts, userRows, waitingRx] = await Promise.all([
+      const [next, counts, userRows, waitingList] = await Promise.all([
         firstValueFrom(this.order.getNextRegister(name).pipe(timeout(ms))),
         firstValueFrom(this.order.getRegisterCounts(name).pipe(timeout(ms))),
         userId && this.order.reprintRows
@@ -121,6 +135,7 @@ export class RegisterQueueService {
           : Promise.resolve(null),
         this.waitingPrescriptions(name, ms),
       ]);
+      const waitingRx = waitingList ? new Set(waitingList.filter((r: any) => r?._id).map((r: any) => String(r._id))).size : null;
       if (gen !== this.gen) return;
       // A server fault answered over HTTP is not "nothing waiting" (firstzone answers 201 + [] for an empty queue).
       if (counts?.status !== 200) throw new Error(`countzone status ${counts?.status}`);
@@ -141,13 +156,19 @@ export class RegisterQueueService {
         total,
         stickers: this.log.stickersToday(),
       });
-      this.head.set(next?.status === 200 ? next.data?.[0] ?? null : null);
+      const fetched = next?.status === 200 ? next.data?.[0] ?? null : null;
+      // PRE first, then SMC, then A / B / express together, then the rest (firstzone alone only knows express first).
+      const chosen = (waitingList?.length ? pickNextRx(waitingList) : null) ?? fetched;
+      this.head.set(chosen);
       if (this.autoOn()) {
         const now = Date.now();
         const cooling = [...this.printFailures].filter(([, f]) => now - f.at < Math.min((f.n - 1) * 30_000, 300_000)).map(([id]) => id);
-        const rx = nextToPrint(next?.status === 200 ? next.data?.[0] ?? null : null,
-          new Set([...this.log.printedIds(), ...this.inFlight, ...cooling]));
-        if (rx) this.enqueuePrint(rx);
+        const pick = nextToPrint(chosen, new Set([...this.log.printedIds(), ...this.inFlight, ...cooling]));
+        if (pick) {
+          const rx = await this.fullRx(pick, fetched, name, ms);
+          if (gen !== this.gen) return;
+          this.enqueuePrint(rx);
+        }
       }
     } catch (e) {
       if (gen !== this.gen) return;
@@ -156,6 +177,9 @@ export class RegisterQueueService {
     } finally {
       if (gen === this.gen) {
         this.polling = false;
+        this.refreshing.set(false);
+        this.initialized.set(true);
+        this.pollTick.update(n => n + 1);
         if (this.rerun) {
           this.rerun = false;
           void this.refresh();
@@ -164,8 +188,20 @@ export class RegisterQueueService {
     }
   }
 
+  /** The prescription as the guide sheet needs it (this zone's rows): firstzone's own copy, else a lookup, else the list row. */
+  private async fullRx(pick: any, fetched: any | null, name: string, ms: number): Promise<any> {
+    if (fetched && String(fetched._id) === String(pick._id)) return fetched;
+    try {
+      const res = await firstValueFrom(this.order.scanGuideSheet(String(pick._id), name).pipe(timeout(ms)));
+      const rx = res?.status === 200 ? res.data?.[0] : null;
+      return rx?._id ? rx : pick;
+    } catch {
+      return pick;
+    }
+  }
+
   /** Prescriptions waiting at this computer (same rules as firstzone), or null when it cannot be told. */
-  private async waitingPrescriptions(name: string, ms: number): Promise<number | null> {
+  private async waitingPrescriptions(name: string, ms: number): Promise<any[] | null> {
     if (!this.order.getWaitingRx || !this.order.getDevices) return null;
     try {
       if (!this.shelfCodes.length) {
@@ -177,7 +213,7 @@ export class RegisterQueueService {
       }
       const res = await firstValueFrom(this.order.getWaitingRx(this.shelfCodes).pipe(timeout(ms)));
       if (res?.status !== 200 || !Array.isArray(res.data)) return null;
-      return new Set(res.data.filter((r: any) => r?._id).map((r: any) => String(r._id))).size;
+      return res.data.filter((r: any) => r && typeof r === 'object');
     } catch {
       return null;
     }

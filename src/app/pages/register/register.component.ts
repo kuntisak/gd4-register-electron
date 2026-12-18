@@ -96,7 +96,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
     if (this.autoLoaded.has(id) || c.busy || c.closing || this.showBadge) return;
     if (c.flow.step !== 'scan-guide' || c.flow.rx) return;
     this.autoLoaded.add(id);
-    void this.afterScan(c.scanGuide(id));
+    void this.afterScan(c.scanGuide(id, { auto: true }));
   }
 
   badgePurpose: 'prepare' | 'close' = 'prepare';
@@ -120,6 +120,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
   showHistory = false;
   historyRows: HistoryEntry[] = [];
   elapsed = '00:00';
+  slowProgress = false;
   version = '';
   /** Live: follows the computerName setting. */
   readonly computerName = computed(() => this.settings.computerName());
@@ -130,6 +131,11 @@ export class RegisterComponent implements OnInit, OnDestroy {
 
   get serverUrl(): string {
     return this.settings.serverBase();
+  }
+
+  /** True when the loaded prescription's queue number starts with PRE (Premium queue). */
+  get isPremiumRx(): boolean {
+    return /^PRE/i.test(String(this.c.flow.rx?.qn ?? '').trim());
   }
 
   ngOnInit(): void {
@@ -245,6 +251,8 @@ export class RegisterComponent implements OnInit, OnDestroy {
   }
 
   private updateElapsed(): void {
+    this.slowProgress = !!this.c.progress && this.c.progressStartedAt > 0
+      && (Date.now() - this.c.progressStartedAt >= 5000);
     if (!this.c.flow.rx || !this.loadedAt) {
       this.elapsed = '00:00';
       return;

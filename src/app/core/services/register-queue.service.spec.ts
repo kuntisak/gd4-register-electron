@@ -82,6 +82,22 @@ describe('RegisterQueueService', () => {
     expect((order as any).getDevices).toHaveBeenCalledTimes(1); // device codes are looked up once
   });
 
+  it('prints the PRE queue first even though firstzone offered another prescription', async () => {
+    (order as any).getDevices = vi.fn(() => of({ status: 200, data: [{ deviceCode: 'LED-Z3' }] }));
+    (order as any).getWaitingRx = vi.fn(() => of({ status: 200, data: [
+      { _id: 'rx1', qn: 'B 1', genorderdatetime: '2026-12-18T01:00:00Z' },
+      { _id: 'pre1', qn: 'PRE 7', genorderdatetime: '2026-12-18T05:00:00Z' },
+    ] }));
+    const full = { _id: 'pre1', qn: 'PRE 7', packagemaster: [] };
+    (order as any).scanGuideSheet = vi.fn(() => of({ status: 200, data: [full] }));
+    make();
+    await svc.refresh(); await flush();
+    expect(svc.head()?._id).toBe('pre1');
+    expect((order as any).scanGuideSheet).toHaveBeenCalledWith('pre1', 'PC1');
+    expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
+    expect(print.printGuideSheet.mock.calls[0][0]).toBe(full);
+  });
+
   it('an empty list means 0 waiting even when countzone counts rows of other zones', async () => {
     (order as any).getDevices = vi.fn(() => of({ status: 200, data: [{ deviceCode: 'LED-Z3' }] }));
     (order as any).getWaitingRx = vi.fn(() => of({ status: 200, data: [] }));

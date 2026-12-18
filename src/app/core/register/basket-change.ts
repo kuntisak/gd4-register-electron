@@ -1,8 +1,9 @@
 import { Observable, firstValueFrom } from 'rxjs';
 import { normalizeScan } from './scan-buffer';
-import type { Basket } from './register-flow';
+import type { Basket, ProgressState } from './register-flow';
 
 export type BasketChangeStep = 'scan-rx' | 'scan-basket' | 'confirm';
+export type BasketChangeAction = 'load-rx' | 'scan-basket' | 'confirm';
 
 export interface BasketChangeDeps {
   order: {
@@ -28,8 +29,21 @@ export class BasketChangeController {
   rx: any | null = null;
   newBasket: Basket | null = null;
   busy = false;
+  progress: ProgressState | null = null;
+  progressStartedAt = 0;
+  activeAction: BasketChangeAction | null = null;
 
   constructor(private deps: BasketChangeDeps) {}
+
+  private setProgress(label: string, step = 1, total = 1): void {
+    this.progress = { label, step, total };
+    this.progressStartedAt = Date.now();
+  }
+
+  private clearProgress(): void {
+    this.progress = null;
+    this.progressStartedAt = 0;
+  }
 
   rows(): any[] {
     return this.rx?.packagemaster ?? [];
@@ -69,6 +83,8 @@ export class BasketChangeController {
     const code = normalizeScan(raw);
     if (!code || this.busy || this.step !== 'scan-rx') return;
     this.busy = true;
+    this.activeAction = 'load-rx';
+    this.setProgress('กำลังค้นหาใบสั่งยา...');
     try {
       let rx = await this.find(code);
       if (!rx) {
@@ -92,6 +108,8 @@ export class BasketChangeController {
       this.deps.toast.error(`ค้นหาใบสั่งยาไม่สำเร็จ: ${errText(e)}`);
     } finally {
       this.busy = false;
+      this.activeAction = null;
+      this.clearProgress();
     }
   }
 
@@ -109,15 +127,17 @@ export class BasketChangeController {
     const id = String(rows[0]._id_prescription);
     const mine = rows.filter(x => String(x._id_prescription) === id);
     if (mine.length !== rows.length) throw new Error(`เลข ${code} ตรงกับหลายใบสั่งยา กรุณาสแกนใบนำทางแทน`);
-    // The rows carry the patient fields, so the screen can show HN / name when found by number.
-    const { hn, vn, patientname } = mine[0];
-    return { _id: id, prescriptionno: mine[0].prescriptionno ?? code, hn, vn, patientname, packagemaster: mine };
+    // The rows carry the patient fields, so the screen can show HN / name / QN when found by number.
+    const { hn, vn, qn, patientname } = mine[0];
+    return { _id: id, prescriptionno: mine[0].prescriptionno ?? code, hn, vn, qn, patientname, packagemaster: mine };
   }
 
   async scanBasket(raw: string): Promise<void> {
     const code = normalizeScan(raw);
     if (!code || this.busy || this.step !== 'scan-basket' || !this.rx) return;
     this.busy = true;
+    this.activeAction = 'scan-basket';
+    this.setProgress('กำลังค้นหาตะกร้า...');
     try {
       const res = await firstValueFrom(this.deps.order.findBasket(code));
       const found = res?.status === 200 ? res.data?.[0] : null;
@@ -141,6 +161,8 @@ export class BasketChangeController {
       this.deps.toast.error(`ค้นหาตะกร้าไม่สำเร็จ: ${errText(e)}`);
     } finally {
       this.busy = false;
+      this.activeAction = null;
+      this.clearProgress();
     }
   }
 
@@ -154,6 +176,8 @@ export class BasketChangeController {
   async confirm(): Promise<boolean> {
     if (this.busy || this.step !== 'confirm' || !this.rx || !this.newBasket) return false;
     this.busy = true;
+    this.activeAction = 'confirm';
+    this.setProgress('กำลังเปลี่ยนตะกร้า...');
     try {
       const rx = this.rx;
       const basket = this.newBasket;
@@ -172,6 +196,8 @@ export class BasketChangeController {
       return false;
     } finally {
       this.busy = false;
+      this.activeAction = null;
+      this.clearProgress();
     }
   }
 }
