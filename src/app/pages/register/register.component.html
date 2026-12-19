@@ -121,7 +121,9 @@
           <i class="fas fa-barcode" aria-hidden="true"></i>
           สแกนรับงาน
         </span>
-        @if (c.flow.step === 'scan-guide') {
+        @if (c.closedInfo(); as ci) {
+        <span class="step-pill closed" [title]="(ci.by ? 'โดย ' + ci.by : '') + (ci.at ? ' เมื่อ ' + ci.at : '')">ปิดงานแล้ว{{ ci.by ? ' · ' + ci.by : '' }}{{ ci.at ? ' · ' + ci.at : '' }}</span>
+        } @else if (c.flow.step === 'scan-guide') {
         <span class="step-pill waiting">รอสแกนใบนำทาง</span>
         } @else if (c.flow.step === 'scan-basket') {
         <span class="step-pill basket">รอสแกนตะกร้า</span>
@@ -138,8 +140,9 @@
             <i class="fas fa-file-lines" aria-hidden="true"></i>
             <input #guideInput type="text" [(ngModel)]="guideCode" (keyup.enter)="submitGuide()"
               [disabled]="c.busy || c.closing || c.flow.step === 'ready-to-close' || !!c.pendingBasket"
-              placeholder="บาร์โค้ดใบนำทาง / เลขที่ใบสั่งยา" />
+              placeholder="บาร์โค้ดใบนำทาง / เลขที่ใบสั่งยา / VN" />
           </div>
+          <span class="field-hint">พิมพ์เลขที่ใบสั่งยา หรือ VN ได้</span>
         </label>
 
         <label class="scan-field" [class.active]="c.flow.step === 'scan-basket' && !c.busy && !c.closing">
@@ -285,6 +288,45 @@
         </div>
       </div>
       }
+    </section>
+    } @else if (c.lastPaired; as lp) {
+    <section class="pair-success-banner" role="status">
+      <div class="pair-success-left">
+        <span class="pair-success-icon" aria-hidden="true">
+          <i class="fas fa-circle-check"></i>
+        </span>
+        <div class="pair-success-copy">
+          <div class="pair-success-title-row">
+            <strong class="pair-success-title">จับคู่ตะกร้าสำเร็จ!</strong>
+            @if (lp.qn) {
+            <span class="pair-success-qn">คิว {{ lp.qn }}</span>
+            }
+            @if (lp.stickers > 0) {
+            <span class="pair-success-sticker">
+              <i class="fas fa-tags" aria-hidden="true"></i>
+              พิมพ์สติ๊กเกอร์ {{ lp.stickers }} ดวงแล้ว
+            </span>
+            }
+          </div>
+          <div class="pair-success-sub">
+            @if (lp.patientName) {
+            <span class="pair-success-name">{{ lp.patientName }}</span>
+            <span class="pair-success-dot" aria-hidden="true">·</span>
+            }
+            <span>ใบสั่งยา {{ lp.prescriptionNo }}</span>
+          </div>
+        </div>
+      </div>
+      <div class="pair-success-right">
+        <div class="pair-basket-callout">
+          <i class="fas fa-shopping-basket" aria-hidden="true"></i>
+          <span>ตะกร้า</span>
+          <strong>{{ lp.basketNo }}</strong>
+        </div>
+        <button type="button" class="pair-dismiss" aria-label="ปิดการแจ้งเตือน" (click)="c.dismissLastPaired()">
+          <i class="fas fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
     </section>
     }
   </div>
@@ -443,6 +485,10 @@
       </div>
     </div>
   </section>
+
+  @if (showChoose) {
+    <app-rx-choose-dialog [message]="chooseMessage" [options]="chooseOptions" (chosen)="answerChoice($event)" />
+  }
 
   @if (showBadge) {
   <app-badge-confirm-dialog [purpose]="badgePurpose" [stickerCount]="pendingStickerCount"

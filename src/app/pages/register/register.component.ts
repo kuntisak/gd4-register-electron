@@ -12,6 +12,7 @@ import { RegisterController } from '../../core/register/register-flow';
 import { HistoryService, HistoryEntry } from '../../core/register/history';
 import { HistoryDialogComponent } from './history-dialog.component';
 import { BadgeConfirmDialogComponent } from './badge-confirm-dialog.component';
+import { RxChooseDialogComponent, RxChoice } from './rx-choose-dialog.component';
 import { requiresBadgeConfirm } from '../../core/register/device-roles';
 import { RegisterUser } from '../../core/register/register-flow';
 import { createScanBuffer } from '../../core/register/scan-buffer';
@@ -22,7 +23,7 @@ import { inlineConfirm } from '../../shared/utils/inline-confirm';
 @Component({
   selector: 'app-register',
   standalone: true,
-  imports: [FormsModule, HistoryDialogComponent, BadgeConfirmDialogComponent],
+  imports: [FormsModule, HistoryDialogComponent, BadgeConfirmDialogComponent, RxChooseDialogComponent],
   templateUrl: './register.component.html',
   styleUrl: './register.component.scss'
 })
@@ -60,14 +61,18 @@ export class RegisterComponent implements OnInit, OnDestroy {
     },
     computerName: () => this.settings.computerName(),
     requireBadge: () => this.requireBadge,
+    ownZones: () => this.ownZones,
     nextAfterPrint: () => true,
     printStickers: () => this.requireBadge,
     confirmUser: purpose => this.askBadge(purpose),
     ask: message => inlineConfirm(message),
+    choose: (message, options) => this.askChoice(message, options),
   });
 
   /** This computer has the SE-MED device: the preparing pharmacist must scan a badge. */
   requireBadge = false;
+  /** deviceCode / deviceName of this computer's devices: stickers and job records only cover rows of these zones. */
+  ownZones: string[] = [];
   showBadge = false;
 
   constructor() {
@@ -82,7 +87,11 @@ export class RegisterComponent implements OnInit, OnDestroy {
       const name = this.settings.computerName();
       this.settings.serverBase();
       const sub = this.order.getDevices({ computerName: name }).subscribe({
-        next: res => { if (res?.status === 200) this.requireBadge = requiresBadgeConfirm(res.data); },
+        next: res => {
+          if (res?.status !== 200) return;
+          this.requireBadge = requiresBadgeConfirm(res.data);
+          this.ownZones = (Array.isArray(res.data) ? res.data : []).flatMap((d: any) => [d?.deviceCode, d?.deviceName]).filter((z: unknown): z is string => typeof z === 'string' && !!z.trim());
+        },
         error: () => {},
       });
       onCleanup(() => sub.unsubscribe());
@@ -112,6 +121,26 @@ export class RegisterComponent implements OnInit, OnDestroy {
       : 0;
     this.showBadge = true;
     return new Promise(resolve => { this.badgeResolve = resolve; });
+  }
+
+  showChoose = false;
+  chooseMessage = '';
+  chooseOptions: RxChoice[] = [];
+  private chooseResolve: ((i: number | null) => void) | null = null;
+
+  askChoice(message: string, options: RxChoice[]): Promise<number | null> {
+    this.chooseResolve?.(null);
+    this.chooseMessage = message;
+    this.chooseOptions = options;
+    this.showChoose = true;
+    return new Promise(resolve => { this.chooseResolve = resolve; });
+  }
+
+  answerChoice(i: number | null): void {
+    this.showChoose = false;
+    const r = this.chooseResolve;
+    this.chooseResolve = null;
+    r?.(i);
   }
 
   answerBadge(u: RegisterUser | null): void {
@@ -281,7 +310,10 @@ export class RegisterComponent implements OnInit, OnDestroy {
     }
     if (f.basket) this.basketCode = String(f.basket.no);
     // A lookup that did not advance leaves its text in the input; the next scan would be appended to it.
-    if (f.step === 'scan-guide' && !f.rx) this.guideCode = '';
+    if (f.step === 'scan-guide' && !f.rx) {
+      this.guideCode = '';
+      this.basketCode = '';
+    }
     if (f.step === 'scan-basket' && !f.basket) this.basketCode = '';
     if (f.step === 'scan-basket') setTimeout(() => this.basketInput?.nativeElement.focus());
     else if (f.step === 'scan-guide') this.focusGuide();
@@ -295,6 +327,9 @@ export class RegisterComponent implements OnInit, OnDestroy {
   private updateElapsed(): void {
     this.slowProgress = !!this.c.progress && this.c.progressStartedAt > 0
       && (Date.now() - this.c.progressStartedAt >= 5000);
+    if (this.c.lastPaired && Date.now() - this.c.lastPaired.at >= 3000) {
+      this.c.dismissLastPaired();
+    }
     if (!this.c.flow.rx || !this.loadedAt) {
       this.elapsed = '00:00';
       return;

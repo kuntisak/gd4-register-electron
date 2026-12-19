@@ -8,6 +8,14 @@ export type FlowStep = 'scan-guide' | 'scan-basket' | 'ready-to-close';
 export type Basket = { rfid: string; no: number };
 export type RegisterUser = { userID: string; userName: string };
 export type ProgressState = { label: string; step: number; total: number };
+export type LastPairedSummary = {
+  prescriptionNo: string;
+  qn: string;
+  patientName: string;
+  basketNo: number;
+  stickers: number;
+  at: number;
+};
 export type RegisterAction =
   | 'scan-guide'
   | 'scan-basket'
@@ -58,6 +66,10 @@ export interface RegisterDeps {
   order: {
     scanGuideSheet(itemidentify: string, computerName: string): Observable<any>;
     getPrescriptionById?(id: string): Observable<any>;
+    /** Prescriptions of a visit number (VN) over the last days. */
+    findByVn?(vn: string): Observable<any>;
+    /** A prescription by its number from any day. */
+    findByPrescriptionNo?(prescriptionno: string): Observable<any>;
     findBasket(code: string): Observable<any>;
     reprintRows(filter: Record<string, string>): Observable<any>;
     saveRegister(rx: any, basket: Basket, user: RegisterUser): Observable<any>;
@@ -76,6 +88,8 @@ export interface RegisterDeps {
   toast: { success(m: string): void; error(m: string): void };
   user(): RegisterUser | null;
   computerName(): string;
+  /** Zone codes of this computer's own devices (deviceCode / deviceName). Empty/absent = unknown: every row counts. */
+  ownZones?(): string[];
   /** True on a computer that must confirm who prepared the drugs (SE-MED). */
   requireBadge?(): boolean;
   /** Once the stickers have printed, the screen is released for the next prescription (nothing is closed on the server). */
@@ -86,9 +100,24 @@ export interface RegisterDeps {
   confirmUser?(purpose?: 'prepare' | 'close'): Promise<RegisterUser | null>;
   /** Yes/no question to the operator. Absent = yes. */
   ask?(message: string): Promise<boolean>;
+  /** Lets the operator pick one of several prescriptions; index, or null when cancelled. Absent = no choice offered. */
+  choose?(message: string, options: { label: string; detail?: string }[]): Promise<number | null>;
 }
 
 const errText = (e: any) => e?.message || String(e ?? 'unknown error');
+/** Who closed the prescription and when, or null while it is open. */
+export interface ClosedInfo { by: string; at: string; }
+export function closedOf(rx: any): ClosedInfo | null {
+  if (!rx) return null;
+  const row = rx.medtransferdatetime ? rx : (rx.packagemaster ?? []).find((p: any) => p?.medtransferdatetime);
+  if (!row) return null;
+  const t = new Date(row.medtransferdatetime);
+  return {
+    by: String(row.medtransferusername ?? row.medtransferuserid ?? '').trim(),
+    at: Number.isNaN(t.getTime()) ? '' : t.toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }),
+  };
+}
+
 const isObjectId = (s: string) => /^[0-9a-f]{24}$/i.test(s);
 const baseCode = (code: any) => String(code ?? '').split('^')[0].trim();
 const seqNum = (r: any, fallback: number) => {
@@ -156,6 +185,8 @@ export class RegisterController {
   activeAction: RegisterAction | null = null;
   /** Basket whose save failed at step 2; retrySave() resends it. */
   pendingBasket: Basket | null = null;
+  /** Most recently completed basket pairing (kept visible after releaseScreen so the operator sees the basket number). */
+  lastPaired: LastPairedSummary | null = null;
   /** True when an already-prepared order was reopened to let the operator pick specific stickers to reprint. */
   awaitingReprintSelection = false;
   checked = new Set<string>();
@@ -177,13 +208,27 @@ export class RegisterController {
   }
 
   /**
+   * Rows of this computer's own zones. A prescription loaded across zones also carries the rows of other zones
+   * (SE-MED next to CD-med, LED cabinets): their stickers and job records belong to those computers.
+   */
+  private ownRows(rows: any[] = this.rows()): any[] {
+    const zones = new Set((this.deps.ownZones?.() ?? []).map(z => String(z).trim().toUpperCase()).filter(Boolean));
+    if (zones.size === 0) return rows;
+    return rows.filter(r => {
+      const z = String(r?.shelfzone ?? r?.shelfname ?? '').trim().toUpperCase();
+      return !z || zones.has(z);
+    });
+  }
+
+  /**
    * Sticker labels follow the prescription (rx_opd drugs), not the pack split: package rows that belong to the
    * same drug (e.g. 300 + 200 of one METFORMIN) give ONE label with the prescribed quantity.
    */
   private stickerLabels(rx: any, pick: any[]): { rx: any; drug: any }[] {
+    pick = this.ownRows(pick);
     const drugs = this.leftRows();
     if (!drugs.length || pick.length < 2) return pick.map(drug => ({ rx, drug }));
-    const all = this.rows();
+    const all = this.ownRows();
     const out: { rx: any; drug: any }[] = [];
     const groups = new Map<number, any[]>();
     for (const row of pick) {
@@ -255,10 +300,15 @@ export class RegisterController {
     if (this.busy || this.closing) return;
     this.flow.reset();
     this.pendingBasket = null;
+    this.lastPaired = null;
     this.awaitingReprintSelection = false;
     this.clearReprint();
     this.checked = new Set();
     this.clearProgress();
+  }
+
+  dismissLastPaired(): void {
+    this.lastPaired = null;
   }
   selectAll(): void {
     this.checked = new Set(this.rightRows().map(r => String(r._id)));
@@ -308,6 +358,57 @@ export class RegisterController {
   }
 
   /**
+   * A visit number typed instead of a barcode. VNs repeat from day to day, so only the latest day that has the
+   * VN counts; several prescriptions on that day are not guessed.
+   */
+  /** The operator closed the VN chooser: not a "not found". */
+  private pickCancelled = false;
+
+  /** A typed number that is not today's: the prescription number from any day, then the VN (latest day). */
+  private async findOlder(code: string): Promise<any | null> {
+    return (await this.findInHistory('prescriptionno', code)) ?? (await this.findInHistory('vn', code));
+  }
+
+  private async findInHistory(field: 'prescriptionno' | 'vn', value: string): Promise<any | null> {
+    const vn = value;
+    const call = field === 'vn' ? this.deps.order.findByVn : this.deps.order.findByPrescriptionNo;
+    if (!call) return null;
+    const res = await firstValueFrom(call.call(this.deps.order, value));
+    const list: any[] = res?.status === 200 && Array.isArray(res.data) ? res.data.filter((x: any) => x?._id && String(x[field] ?? '').trim() === value) : [];
+    if (list.length === 0) return null;
+    const day = (x: any) => {
+      const t = new Date(x.ordercreatedate);
+      return Number.isNaN(t.getTime()) ? '' : new Date(t.getTime() - t.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+    };
+    const latest = list.map(day).sort().pop() ?? '';
+    const ofDay = list.filter(x => day(x) === latest);
+    const ids = new Set(ofDay.map(x => String(x._id)));
+    let doc = ofDay[0];
+    if (ids.size > 1) {
+      const sorted = [...ofDay].sort((a, b) => String(a.prescriptionno ?? '').localeCompare(String(b.prescriptionno ?? '')));
+      if (!this.deps.choose) throw new Error(`${field === 'vn' ? 'VN' : 'เลขที่'} ${vn} ตรงกับหลายใบสั่งยาในวันล่าสุด กรุณาสแกนใบนำทางแทน`);
+      const pick = await this.deps.choose(
+        `${field === 'vn' ? 'VN' : 'เลขที่'} ${vn} มี ${sorted.length} ใบสั่งยา ต้องการใบไหน?`,
+        sorted.map(x => {
+          const t = new Date(x.ordercreatedate);
+          const time = Number.isNaN(t.getTime()) ? '' : t.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+          const zones = [...new Set((x.packagemaster ?? []).map((p: any) => p?.shelfzone).filter(Boolean))].join(', ');
+          return {
+            label: String(x.prescriptionno ?? x._id),
+            detail: [x.qn && `คิว ${x.qn}`, time && `เวลา ${time}`, zones && `โซน ${zones}`].filter(Boolean).join(' · '),
+          };
+        }),
+      );
+      if (pick === null || pick === undefined || !sorted[pick]) {
+        this.pickCancelled = true;
+        return null;
+      }
+      doc = sorted[pick];
+    }
+    return (await this.fetchFullPrescriptionById(String(doc._id))) ?? doc;
+  }
+
+  /**
    * Look up any order by guide-sheet barcode (_id) or prescription number, across all zones.
    * Tries itemidentify first (this computer's zone), then /order/device/package/pres/v2
    * (full rx_opd with drugs + packagemaster across all zones), then orderbasket as last fallback.
@@ -325,7 +426,7 @@ export class RegisterController {
 
     const r = await firstValueFrom(this.deps.order.reprintRows(byId ? { _id_prescription: code } : { prescriptionno: code }));
     const rows: any[] = r?.status === 200 && Array.isArray(r.data) ? r.data.filter((x: any) => x?._id_prescription) : [];
-    if (rows.length === 0) return null;
+    if (rows.length === 0) return byId ? null : this.findOlder(code);
 
     const ids = new Set<string>(rows.map(x => String(x._id_prescription)));
     if (ids.size > 1) {
@@ -355,14 +456,19 @@ export class RegisterController {
     let askStickers = false;
     this.setProgress(opts?.auto ? 'กำลังโหลดใบถัดไป...' : 'กำลังค้นหาใบสั่งยา...', 1, 1);
     try {
+      this.pickCancelled = false;
       const rx = await this.findPrescription(code);
       if (!rx?._id) {
-        this.deps.toast.error(`ไม่พบใบสั่งยา ${code}`);
+        if (!this.pickCancelled) this.deps.toast.error(`ไม่พบใบสั่งยา ${code}`);
         return;
       }
-      if (rx.medtransferdatetime || (rx.packagemaster ?? []).some((p: any) => p?.medtransferdatetime)) {
-        // A closed job must not be paired or closed again (that would overwrite who closed it and when).
-        this.deps.toast.error(`ใบสั่งยา ${rx.prescriptionno ?? rx._id} ปิดงานแล้ว`);
+      if (closedOf(rx)) {
+        // A closed job can be looked at, but never paired or closed again (that would overwrite who closed it and when).
+        this.flow.loadPrescription(rx);
+        this.clearReprint();
+        this.checked = new Set();
+        this.pendingBasket = null;
+        this.deps.toast.error(`ใบสั่งยา ${rx.prescriptionno ?? rx._id} ปิดงานแล้ว (ดูข้อมูลได้อย่างเดียว กด ล้าง เพื่อรับใบใหม่)`);
         return;
       }
       const withBasket = (rx.packagemaster ?? []).filter((p: any) => p?.basketid);
@@ -413,11 +519,41 @@ export class RegisterController {
     }
   }
 
+  /** Set while the loaded prescription is already closed (view only). */
+  closedInfo(): ClosedInfo | null {
+    return closedOf(this.flow.rx);
+  }
+
+  private lastBusyToast = 0;
+
+  /** True when the scanned code is the basket this prescription is already paired with. */
+  private isPairedBasket(code: string): boolean {
+    const row = (this.flow.rx?.packagemaster ?? []).find((p: any) => p?.basketid);
+    const rfid = String(this.flow.basket?.rfid ?? row?.basketid ?? '').toLowerCase();
+    const no = String(this.flow.basket?.no ?? row?.basketno ?? '');
+    return !!code && ((!!rfid && code.toLowerCase() === rfid) || (!!no && code === no));
+  }
+
   async scanBasket(raw: string): Promise<void> {
     const code = normalizeScan(raw);
-    if (!code || this.busy || this.closing) return;
+    if (!code) return;
+    if (this.busy || this.closing) {
+      // Do not swallow the scan silently: the server can need several seconds, and a second placing of the
+      // basket only makes it look like the first one failed. Told at most once every 4 s (reader repeats).
+      const now = Date.now();
+      if (now - this.lastBusyToast > 4000) {
+        this.lastBusyToast = now;
+        this.deps.toast.error(`${this.progress?.label ?? 'กำลังดำเนินการ'} - รอสักครู่ ยังไม่ต้องวางตะกร้าซ้ำ`);
+      }
+      return;
+    }
+    if (this.closedInfo()) {
+      this.deps.toast.error('ใบสั่งยานี้ปิดงานแล้ว ไม่สามารถจับคู่ตะกร้าได้');
+      return;
+    }
     if (this.flow.step === 'ready-to-close') {
-      this.deps.toast.error('ใบสั่งยานี้จับคู่ตะกร้าแล้ว กรุณากด ปิดงาน ก่อน');
+      if (this.isPairedBasket(code)) this.deps.toast.success(`ใบสั่งยานี้จับคู่ตะกร้า ${this.flow.basket?.no ?? ''} สำเร็จแล้ว ไม่ต้องวางซ้ำ กด ปิดงาน ได้เลย`);
+      else this.deps.toast.error('ใบสั่งยานี้จับคู่ตะกร้าแล้ว กรุณากด ปิดงาน ก่อน');
       return;
     }
     if (this.flow.step !== 'scan-basket' || !this.flow.rx) {
@@ -431,7 +567,8 @@ export class RegisterController {
       return;
     }
     if ((this.flow.rx.packagemaster ?? []).some((p: any) => p?.basketid)) {
-      this.deps.toast.error('ใบสั่งยานี้มีตะกร้าอยู่แล้ว');
+      if (this.isPairedBasket(code)) this.deps.toast.success('ใบสั่งยานี้จับคู่ตะกร้านี้ไว้แล้ว ไม่ต้องวางซ้ำ');
+      else this.deps.toast.error('ใบสั่งยานี้มีตะกร้าอยู่แล้ว');
       return;
     }
     const needBadge = !!(this.deps.user()?.userID && this.deps.requireBadge?.());
@@ -601,6 +738,14 @@ export class RegisterController {
     rx.packagemaster.forEach((p: any) => { p.basketid = basket.rfid; p.basketno = basket.no; });
     this.flow.markPaired();
     this.selectAll();
+    this.lastPaired = {
+      prescriptionNo: String(rx.prescriptionno ?? rx._id),
+      qn: String(rx.qn ?? ''),
+      patientName: String(rx.patientname ?? ''),
+      basketNo: basket.no,
+      stickers: 0,
+      at: Date.now(),
+    };
     this.deps.toast.success(`ใบสั่งยา ${rx.prescriptionno ?? rx._id} เข้าตะกร้า ${basket.no} แล้ว`);
     this.record('pair', rx, basket.no, actor);
     this.deps.queue.addPaired?.(1);
@@ -624,6 +769,7 @@ export class RegisterController {
       }
       if (!res?.success) throw new Error(res?.error || 'print failed');
       this.deps.queue.addStickers(labels.length);
+      if (this.lastPaired) this.lastPaired = { ...this.lastPaired, stickers: labels.length, at: Date.now() };
       this.record('sticker', rx, basket.no, actor);
       await this.markSeMedJobs(rx, actor);
       // Printed: nothing is left to do for this prescription, so it is closed and the next one can load.
@@ -643,7 +789,7 @@ export class RegisterController {
   private async markSeMedJobs(rx: any, actor: RegisterUser): Promise<void> {
     if (!this.deps.requireBadge?.() || !this.deps.order.markJobDone) return;
     const isManual = (r: any) => isManualZone(r?.shelfzone) || isManualZone(r?.shelfname);
-    const pending = (rx.packagemaster ?? []).filter((p: any) => p?._id && isManual(p) && !p.jobdatetime);
+    const pending = this.ownRows(rx.packagemaster ?? []).filter((p: any) => p?._id && isManual(p) && !p.jobdatetime);
     let failed = 0;
     for (const row of pending) {
       try {
@@ -789,10 +935,23 @@ export class RegisterController {
    *   "Yes" returns 'select-to-reprint' (keeps the order on screen with nothing ticked so the operator picks rows).
    *   "No" releases the screen and returns 'cancelled'.
    */
+  /** The operator declined to print: the order is left alone and the screen goes back to waiting for work. */
+  private finishWithoutPrint(): void {
+    if (this.deps.nextAfterPrint?.()) this.releaseScreen();
+    void this.deps.queue.refresh();
+  }
+
   private async checkAlreadyPrepared(): Promise<'first-time' | 'select-to-reprint' | 'cancelled'> {
-    const done = this.rows().filter(p => (isManualZone(p?.shelfzone) || isManualZone(p?.shelfname)) && p?.jobdatetime);
-    if (done.length === 0) return 'first-time';
+    const rows = this.ownRows();
+    const isManual = (p: any) => isManualZone(p?.shelfzone) || isManualZone(p?.shelfname);
+    // Something of this manual zone is still unprepared: the first print (badge, stickers, job record).
+    if (rows.some(p => isManual(p) && !p?.jobdatetime)) return 'first-time';
+    // Nothing left to record: whatever is printed now is a reprint, which needs no badge.
+    const done = rows.filter(p => p?.jobdatetime);
     if (!this.deps.ask) return 'select-to-reprint';
+    if (done.length === 0) {
+      return (await this.deps.ask('ใบสั่งยานี้จับคู่ตะกร้าแล้ว\nต้องการเลือกรายการเพื่อปริ้นสติ๊กเกอร์ซ้ำหรือไม่?')) ? 'select-to-reprint' : (this.finishWithoutPrint(), 'cancelled');
+    }
     const first = done[0];
     const who = String(first.jobusername ?? first.jobuserid ?? '').trim();
     let when = '';
@@ -801,8 +960,7 @@ export class RegisterController {
     const by = [who && `โดย ${who}`, when && `เมื่อ ${when}`].filter(Boolean).join(' ');
     const yes = await this.deps.ask(`ใบสั่งยานี้ถูกจัดไปแล้ว${by ? ' ' + by : ''}\nต้องการเลือกรายการเพื่อปริ้นสติ๊กเกอร์ซ้ำหรือไม่?`);
     if (!yes) {
-      if (this.deps.nextAfterPrint?.()) this.releaseScreen();
-      void this.deps.queue.refresh();
+      this.finishWithoutPrint();
       return 'cancelled';
     }
     return 'select-to-reprint';
@@ -820,7 +978,8 @@ export class RegisterController {
       this.deps.toast.error('กรุณาเลือกรายการยาที่ต้องการพิมพ์สติ๊กเกอร์');
       return;
     }
-    const needBadge = !!this.deps.requireBadge?.();
+    // A reprint never asks for the badge; only the first print of an order (finish) does, to record who prepared it.
+    const needBadge = !!opts?.finish && !!this.deps.requireBadge?.();
     const total = needBadge ? 2 : 1;
     this.busy = true;
     this.activeAction = 'reprint-sticker';
@@ -857,7 +1016,7 @@ export class RegisterController {
 
   /** Whether ปิดงาน may be pressed: after pairing (stickers failed) or for a job the operator will not prepare. */
   canCloseNow(): boolean {
-    return (this.flow.canClose() || (this.flow.canDiscard() && !this.pendingBasket)) && !this.closing && !this.busy;
+    return (this.flow.canClose() || (this.flow.canDiscard() && !this.pendingBasket)) && !this.closing && !this.busy && !this.closedInfo();
   }
 
   /** Pairing and stickers are done: the next prescription can come. The job itself stays open on the server. */

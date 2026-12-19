@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { of, Subject } from 'rxjs';
-import { LoginComponent } from './login.component';
+import { LoginComponent, shouldResetScanBuffer } from './login.component';
 import { AuthService, ElectronService } from '../../core/services';
 
 describe('LoginComponent', () => {
@@ -58,5 +58,20 @@ describe('LoginComponent', () => {
     expect(auth.login).toHaveBeenCalledTimes(1);
     pending.next({ status: 200, data: { userID: 'u1' } });
     expect(router.navigate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('shouldResetScanBuffer', () => {
+  it('keeps a fast burst and restarts slow typing', () => {
+    expect(shouldResetScanBuffer('ab', 20)).toBe(false);
+    expect(shouldResetScanBuffer('ab', 120)).toBe(true);
+    expect(shouldResetScanBuffer('', 500)).toBe(true);
+  });
+
+  it('a badge scan under way survives a stall while the page is busy (first scan after start)', () => {
+    expect(shouldResetScanBuffer('g', 400)).toBe(false);
+    expect(shouldResetScanBuffer('gd4|12', 400)).toBe(false);
+    expect(shouldResetScanBuffer('gd4|12', 1600)).toBe(true);
+    expect(shouldResetScanBuffer('admin', 400)).toBe(true);
   });
 });

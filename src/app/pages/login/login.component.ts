@@ -4,6 +4,18 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService, ElectronService } from '../../core/services';
 
+/**
+ * Whether the keystroke buffer starts over: typing is slow, a scanner is fast. A badge scan ("gd4|...") that is
+ * already under way survives a stall of up to 1.5 s, because right after the program starts the page is still busy
+ * and key events arrive in uneven bursts - cutting the code there made the first scan fail.
+ */
+export function shouldResetScanBuffer(buffer: string, gapMs: number, thresholdMs = 50): boolean {
+  if (gapMs <= thresholdMs) return false;
+  const b = buffer.toLowerCase();
+  const inBadgeScan = b.length > 0 && (b.startsWith('gd4|') || 'gd4|'.startsWith(b));
+  return !(inBadgeScan && gapMs <= 1500);
+}
+
 @Component({
   selector: 'app-login',
   standalone: true,
@@ -62,7 +74,7 @@ export class LoginComponent implements OnInit, OnDestroy {
     const timeDiff = currentTime - this.lastKeyTime;
 
     // Reset buffer if typing is too slow (manual entry)
-    if (timeDiff > this.barcodeThreshold) {
+    if (shouldResetScanBuffer(this.barcodeBuffer, timeDiff, this.barcodeThreshold)) {
       this.barcodeBuffer = '';
     }
 
@@ -88,7 +100,7 @@ export class LoginComponent implements OnInit, OnDestroy {
     this.username = barcode;
     this.password = '';
     if (!barcode) {
-      this.errorMessage = 'Please provide both credentials';
+      this.errorMessage = 'สแกนบัตรไม่สมบูรณ์ กรุณาสแกนอีกครั้ง';
       return;
     }
     // Badge login: the badge itself is the credential, so it has its own call. It is never

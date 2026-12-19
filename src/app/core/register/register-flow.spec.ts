@@ -1,4 +1,4 @@
-import { of, throwError, Observable } from 'rxjs';
+import { of, throwError, Observable, Subject } from 'rxjs';
 import { RegisterFlow, RegisterController, RegisterDeps } from './register-flow';
 import { RegisterSaveError } from '../services/order.service';
 
@@ -438,7 +438,7 @@ describe('RegisterController', () => {
       expect(f.order.saveRegister.mock.calls[0][2]).toEqual({ userID: 'u1', userName: 'User One' });
     });
 
-    it('reprinting stickers also needs the badge, and a cancel prints nothing', async () => {
+    it('reprinting stickers never asks for the badge', async () => {
       const f = fakes();
       await f.c.scanGuide('rx1');
       await f.c.scanBasket('R9');
@@ -446,21 +446,26 @@ describe('RegisterController', () => {
       f.deps.requireBadge = () => true;
       f.deps.confirmUser = vi.fn(async () => null);
       await f.c.reprintStickers();
-      expect(f.print.printMedicationLabels).not.toHaveBeenCalled();
-      f.deps.confirmUser = vi.fn(async () => badge);
-      await f.c.reprintStickers();
+      expect(f.deps.confirmUser).not.toHaveBeenCalled();
       expect(f.print.printMedicationLabels).toHaveBeenCalledTimes(1);
     });
   });
 
-  it('a closed prescription is refused: not loaded, nothing written', async () => {
-    const closed = { ...structuredClone(RX), packagemaster: [{ _id: 'a', basketid: 'R1', basketno: '1', regisdatetime: 'x', medtransferdatetime: '2026-12-15T01:00:00Z' }] };
-    const { c, toast, order } = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [closed] })) } });
+  it('a closed prescription is shown view-only with who closed it; it cannot be paired or closed again', async () => {
+    const closed = { ...structuredClone(RX), packagemaster: [{ _id: 'a', basketid: 'R1', basketno: '1', regisdatetime: 'x', medtransferdatetime: '2026-12-15T01:00:00Z', medtransferusername: 'Somchai' }] };
+    const { c, toast, order, print } = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [closed] })) } });
     await c.scanGuide('rx1');
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('ปิดงานแล้ว'));
-    expect(c.flow.step).toBe('scan-guide');
-    expect(c.flow.rx).toBeNull();
+    expect(c.flow.rx?._id).toBe('rx1');
+    expect(c.closedInfo()?.by).toBe('Somchai');
+    expect(c.canCloseNow()).toBe(false);
+    await c.scanBasket('R9');
     expect(order.saveRegister).not.toHaveBeenCalled();
+    expect(await c.close()).toBe(false);
+    expect(order.closeJob).not.toHaveBeenCalled();
+    expect(print.printMedicationLabels).not.toHaveBeenCalled();
+    c.clear();
+    expect(c.closedInfo()).toBeNull();
   });
 
   it('a basket master row without a number is refused', async () => {
@@ -1050,7 +1055,7 @@ describe('scanning a paired guide again on a manual zone', () => {
   it('already prepared: tells who and asks; yes lets operator pick items to reprint, no leaves the order alone', async () => {
     const prepared = () => {
       const rx = pairedRx();
-      Object.assign(rx.packagemaster[0], { jobdatetime: '2026-12-18T03:00:00Z', jobusername: 'Somchai' });
+      for (const row of rx.packagemaster) Object.assign(row, { jobdatetime: '2026-12-18T03:00:00Z', jobusername: 'Somchai' });
       return rx;
     };
     // Declining releases the screen without printing.
@@ -1083,11 +1088,27 @@ describe('scanning a paired guide again on a manual zone', () => {
       // Operator picks only item 'a' and clicks RePrint Sticker.
       f.c.toggle('a');
       await f.c.reprintStickers();
-      expect(f.deps.confirmUser).toHaveBeenCalledTimes(1);
+      expect(f.deps.confirmUser).not.toHaveBeenCalled(); // a reprint needs no badge
       expect(f.print.printMedicationLabels).toHaveBeenCalledTimes(1);
       expect((f.print.printMedicationLabels as any).mock.calls[0][0]).toHaveLength(1);
       expect(f.c.awaitingReprintSelection).toBe(false);
     }
+  });
+
+  it('a paired order with nothing of this zone left to prepare is a plain reprint: no badge', async () => {
+    const led = () => ({ ...RX, regisdatetime: '2026-12-18T01:00:00Z', packagemaster: [{ _id: 'a', basketid: 'R9', basketno: '9', shelfzone: 'LED-Z2', jobdatetime: '2026-12-18T02:00:00Z', jobusername: 'Led User' }] });
+    const f = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [led()] })) } });
+    f.deps.requireBadge = () => true;
+    f.deps.nextAfterPrint = () => true;
+    f.deps.confirmUser = vi.fn(async () => badge);
+    f.deps.ask = vi.fn(async () => true);
+    await f.c.scanGuide('rx1');
+    expect(f.deps.ask).toHaveBeenCalledWith(expect.stringContaining('Led User'));
+    expect(f.c.awaitingReprintSelection).toBe(true);
+    f.c.toggle('a');
+    await f.c.reprintStickers();
+    expect(f.deps.confirmUser).not.toHaveBeenCalled();
+    expect(f.print.printMedicationLabels).toHaveBeenCalledTimes(1);
   });
 
   it('no badge: nothing is printed and the job stays on screen', async () => {
@@ -1097,6 +1118,135 @@ describe('scanning a paired guide again on a manual zone', () => {
     await f.c.scanGuide('rx1');
     expect(f.print.printMedicationLabels).not.toHaveBeenCalled();
     expect(f.c.flow.step).toBe('ready-to-close');
+  });
+});
+
+describe('typing a VN', () => {
+  const doc = (id: string, day: string) => ({ ...RX, _id: id, vn: '0018', ordercreatedate: day, packagemaster: [{ _id: 'a' }] });
+  function withVn(list: any[]) {
+    const scanGuideSheet = vi.fn(() => of({ status: 200, data: [] }));
+    const findByVn = vi.fn(() => of({ status: 200, data: list }));
+    const getPrescriptionById = vi.fn(() => of({ status: 400, data: {} }));
+    return fakes({ order: { scanGuideSheet, findByVn, getPrescriptionById } });
+  }
+
+  it('loads the prescription of the latest day that has the VN', async () => {
+    const f = withVn([doc('old', '2026-12-15T03:00:00Z'), doc('new', '2026-12-18T03:00:00Z')]);
+    await f.c.scanGuide('0018');
+    expect(f.deps.order.findByVn).toHaveBeenCalledWith('0018');
+    expect(f.c.flow.rx?._id).toBe('new');
+  });
+
+  it('several prescriptions on the latest day: without a chooser nothing is guessed', async () => {
+    const f = withVn([doc('x', '2026-12-18T03:00:00Z'), doc('y', '2026-12-18T05:00:00Z')]);
+    await f.c.scanGuide('0018');
+    expect(f.c.flow.rx).toBeNull();
+    expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('หลายใบสั่งยา'));
+  });
+
+  it('several prescriptions on the latest day: the operator picks one', async () => {
+    const f = withVn([{ ...doc('x', '2026-12-18T03:00:00Z'), prescriptionno: 'P-1' }, { ...doc('y', '2026-12-18T05:00:00Z'), prescriptionno: 'P-2' }]);
+    f.deps.choose = vi.fn(async () => 1);
+    await f.c.scanGuide('0018');
+    const [msg, opts] = (f.deps.choose as any).mock.calls[0];
+    expect(msg).toContain('2 ใบสั่งยา');
+    expect(opts.map((o: any) => o.label)).toEqual(['P-1', 'P-2']);
+    expect(f.c.flow.rx?._id).toBe('y');
+  });
+
+  it('closing the chooser loads nothing and says nothing is missing', async () => {
+    const f = withVn([doc('x', '2026-12-18T03:00:00Z'), doc('y', '2026-12-18T05:00:00Z')]);
+    f.deps.choose = vi.fn(async () => null);
+    await f.c.scanGuide('0018');
+    expect(f.c.flow.rx).toBeNull();
+    expect(f.toast.error).not.toHaveBeenCalled();
+  });
+
+  it('an unknown VN is "not found"', async () => {
+    const f = withVn([]);
+    await f.c.scanGuide('9999');
+    expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('ไม่พบใบสั่งยา'));
+  });
+});
+
+describe('typing a prescription number of an earlier day', () => {
+  it('is found over all days, before trying it as a VN', async () => {
+    const old = { ...RX, _id: 'old1', prescriptionno: 'RX-OLD', packagemaster: [{ _id: 'a' }] };
+    const scanGuideSheet = vi.fn(() => of({ status: 200, data: [] }));
+    const findByPrescriptionNo = vi.fn(() => of({ status: 200, data: [old] }));
+    const findByVn = vi.fn(() => of({ status: 200, data: [] }));
+    const getPrescriptionById = vi.fn(() => of({ status: 400, data: {} }));
+    const f = fakes({ order: { scanGuideSheet, findByPrescriptionNo, findByVn, getPrescriptionById } });
+    await f.c.scanGuide('RX-OLD');
+    expect(findByPrescriptionNo).toHaveBeenCalledWith('RX-OLD');
+    expect(findByVn).not.toHaveBeenCalled();
+    expect(f.c.flow.rx?._id).toBe('old1');
+  });
+});
+
+describe('basket scans give feedback', () => {
+  it('a scan while the first one is still being saved is told, not swallowed', async () => {
+    const gate = new Subject<any>();
+    const f = fakes();
+    f.order.saveRegister = vi.fn(() => gate);
+    await f.c.scanGuide('rx1');
+    const first = f.c.scanBasket('R9');
+    await Promise.resolve();
+    await f.c.scanBasket('R9');
+    expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('รอสักครู่'));
+    gate.next({ status: 200 });
+    gate.complete();
+    await first;
+  });
+
+  it('placing the already paired basket again says it worked instead of "already used"', async () => {
+    const f = fakes();
+    await f.c.scanGuide('rx1');
+    await f.c.scanBasket('R9');
+    f.toast.error.mockClear();
+    await f.c.scanBasket('R9');
+    expect(f.toast.error).not.toHaveBeenCalled();
+    expect(f.toast.success).toHaveBeenLastCalledWith(expect.stringContaining('สำเร็จแล้ว'));
+  });
+});
+
+describe('only the rows of the own zones of this computer', () => {
+  const rx = () => ({
+    _id: 'rx1', prescriptionno: 'P1',
+    drugs: [{ _id: 'd1', seq: 1 }, { _id: 'd2', seq: 2 }, { _id: 'd3', seq: 3 }],
+    packagemaster: [
+      { _id: 'a', seq: 1, orderqty: 1, shelfzone: 'SE-MED' },
+      { _id: 'b', seq: 2, orderqty: 1, shelfzone: 'CDMed2' },
+      { _id: 'c', seq: 3, orderqty: 1, shelfzone: 'LED-B1' },
+    ],
+  });
+
+  async function paired(zones: string[]) {
+    const f = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [rx()] })) } });
+    f.deps.requireBadge = () => true;
+    f.deps.ownZones = () => zones;
+    f.deps.confirmUser = vi.fn(async () => ({ userID: 'u7', userName: 'Pharmacist' }) as any);
+    f.deps.order.markJobDone = vi.fn(() => of({ status: 200, data: [{ jobdatetime: '2026-12-19T03:00:00Z' }] }));
+    await f.c.scanGuide('rx1');
+    await f.c.scanBasket('R9');
+    return f;
+  }
+
+  it('an SE-MED computer prints and records only the SE-MED rows, not CD-med or LED', async () => {
+    const f = await paired(['SE-MED']);
+    const labels = f.print.printMedicationLabels.mock.calls[0][0];
+    expect(labels.map((l: any) => l.drug._id)).toEqual(['a']);
+    expect((f.deps.order.markJobDone as any).mock.calls.map((c: any[]) => c[0]._id)).toEqual(['a']);
+  });
+
+  it('a CD-med computer prints only the CD-med rows', async () => {
+    const f = await paired(['cdmed2']);
+    expect(f.print.printMedicationLabels.mock.calls[0][0].map((l: any) => l.drug._id)).toEqual(['b']);
+  });
+
+  it('unknown zones keep the old behaviour (every row)', async () => {
+    const f = await paired([]);
+    expect(f.print.printMedicationLabels.mock.calls[0][0]).toHaveLength(3);
   });
 });
 

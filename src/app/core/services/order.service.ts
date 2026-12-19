@@ -293,6 +293,18 @@ export class OrderService {
     });
   }
 
+  /** Prescriptions of a visit number over the last days (VNs repeat from day to day; the caller keeps the latest day). */
+  findByVn(vn: string, days = 14): Observable<any> {
+    const from = new Date();
+    from.setDate(from.getDate() - days);
+    return this.http.post(`${this.baseUrl}/packagemaster/order/filter`, { vn, startdate: from.toISOString() });
+  }
+
+  /** A prescription by its number, whatever day it was made. */
+  findByPrescriptionNo(prescriptionno: string): Observable<any> {
+    return this.http.post(`${this.baseUrl}/packagemaster/order/filter`, { prescriptionno, startdate: '2000-01-01T00:00:00' });
+  }
+
   /** Today's rows matching the filter keys, e.g. { prescriptionno } or { basketid }. */
   reprintRows(filter: Record<string, string>): Observable<any> {
     return this.http.post(`${this.baseUrl}/packagemaster/order/orderbasket`, {
