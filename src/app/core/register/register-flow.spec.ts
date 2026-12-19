@@ -1184,6 +1184,28 @@ describe('typing a prescription number of an earlier day', () => {
   });
 });
 
+describe('pairing a prescription that also has rows of other zones', () => {
+  it('an LED computer holding only its own row writes the basket to every row and verifies them all', async () => {
+    const own = { _id: 'led1', seq: 1, orderqty: 1, shelfzone: 'LED-Z3' };
+    const rx = { _id: 'rx1', prescriptionno: 'P1', drugs: [{ _id: 'd1', seq: 1 }, { _id: 'd2', seq: 2 }], packagemaster: [own] };
+    const server: any[] = [
+      { ...own, _id_prescription: 'rx1' },
+      { _id: 'se1', seq: 2, orderqty: 1, shelfzone: 'SE-MED', _id_prescription: 'rx1' },
+    ];
+    const f = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [rx] })) } });
+    f.order.reprintRows = vi.fn(() => of({ status: 200, data: server.map(r => ({ ...r })) }));
+    f.order.saveRegister = vi.fn((r: any, b: any) => {
+      for (const row of r.packagemaster) Object.assign(server.find(x => x._id === row._id)!, { basketid: b.rfid, basketno: String(b.no), regisdatetime: 'x' });
+      return of({ status: 200 });
+    });
+    await f.c.scanGuide('rx1');
+    await f.c.scanBasket('R9');
+    expect(f.order.saveRegister.mock.calls[0][0].packagemaster.map((p: any) => p._id)).toEqual(['led1', 'se1']);
+    expect(f.toast.error).not.toHaveBeenCalled();
+    expect(f.c.flow.step).toBe('ready-to-close');
+  });
+});
+
 describe('basket scans give feedback', () => {
   it('a scan while the first one is still being saved is told, not swallowed', async () => {
     const gate = new Subject<any>();

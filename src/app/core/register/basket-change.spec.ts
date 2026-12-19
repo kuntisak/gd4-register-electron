@@ -121,17 +121,51 @@ describe('BasketChangeController', () => {
     expect(toast.error.mock.calls[0][0]).toContain('ไม่ถูกต้อง');
   });
 
-  it('refuses a prescription without a basket, and a closed one', async () => {
+  it('any prescription can change basket: not paired yet, or closed', async () => {
     let f = fakes({ scanGuideSheet: vi.fn(() => of({ status: 200, data: [{ _id: 'rx1', packagemaster: [{ _id: 'a' }] }] })) });
     await f.c.onScan('rx1');
-    expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('ยังไม่ได้จับคู่ตะกร้า'));
-    expect(f.c.step).toBe('scan-rx');
+    expect(f.toast.error).not.toHaveBeenCalled();
+    expect(f.c.step).toBe('scan-basket');
 
     const closed = RX(); (closed.packagemaster[0] as any).medtransferdatetime = '2026-12-15';
     f = fakes({ scanGuideSheet: vi.fn(() => of({ status: 200, data: [closed] })) });
     await f.c.onScan('rx1');
-    expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('ปิดงานแล้ว'));
-    expect(f.c.step).toBe('scan-rx');
+    expect(f.toast.error).not.toHaveBeenCalled();
+    expect(f.c.step).toBe('scan-basket');
+  });
+
+  it('the rows of other zones are changed too', async () => {
+    const f = fakes({ reprintRows: vi.fn(() => of({ status: 200, data: [
+      { _id: 'a', _id_prescription: 'rx1' }, { _id: 'se1', _id_prescription: 'rx1', shelfzone: 'SE-MED' },
+    ] })) });
+    await f.c.onScan('rx1');
+    await f.c.onScan('R9');
+    await f.c.confirm();
+    expect(((f.order.changeBasket as any).mock.calls[0][0].packagemaster as any[]).map(p => p._id)).toEqual(['a', 'b', 'se1']);
+  });
+
+  it('a basket still held by another open prescription is refused; a free or closed-out one is accepted', async () => {
+    const held = { _id: 'x1', _id_prescription: 'other', prescriptionno: 'P7', basketid: 'R9' };
+    let f = fakes({ basketRows: vi.fn(() => of({ status: 200, data: [held] })) });
+    await f.c.onScan('rx1');
+    await f.c.onScan('R9');
+    expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('ไม่ว่าง'));
+    expect(f.c.step).toBe('scan-basket');
+
+    f = fakes({ basketRows: vi.fn(() => of({ status: 200, data: [{ ...held, medtransferdatetime: '2026-12-15' }] })) });
+    await f.c.onScan('rx1');
+    await f.c.onScan('R9');
+    expect(f.c.step).toBe('confirm');
+
+    f = fakes({ basketRows: vi.fn(() => of({ status: 200, data: ['ไม่พบข้อมูล'] })) });
+    await f.c.onScan('rx1');
+    await f.c.onScan('R9');
+    expect(f.c.step).toBe('confirm');
+
+    f = fakes({ basketRows: vi.fn(() => throwError(() => new Error('timeout'))) });
+    await f.c.onScan('rx1');
+    await f.c.onScan('R9');
+    expect(f.c.step).toBe('scan-basket');
   });
 
   it('basket not found -> error, nothing written, stays on basket step', async () => {
@@ -175,13 +209,13 @@ describe('BasketChangeController', () => {
     expect(c.rx).toBeNull();
   });
 
-  it('prescription-level medtransferdatetime (rows without it) is refused, nothing written', async () => {
+  it('a prescription closed at prescription level can change basket', async () => {
     const closed: any = RX(); closed.medtransferdatetime = '2026-12-15';
-    const { c, order, toast } = fakes({ scanGuideSheet: vi.fn(() => of({ status: 200, data: [closed] })) });
+    const { c, order } = fakes({ scanGuideSheet: vi.fn(() => of({ status: 200, data: [closed] })) });
     await c.onScan('rx1');
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('ปิดงานแล้ว'));
-    expect(c.step).toBe('scan-rx');
-    expect(order.changeBasket).not.toHaveBeenCalled();
+    await c.onScan('R9');
+    expect(await c.confirm()).toBe(true);
+    expect(order.changeBasket).toHaveBeenCalledTimes(1);
   });
 
   it('typed number matching rows of several prescriptions is refused, no state change', async () => {

@@ -263,23 +263,13 @@ describe('OrderService register calls', () => {
         BASKET,
       ],
       ['empty basket.rfid', RX, { rfid: '', no: 7 }],
-      [
-        'closed job (row with medtransferdatetime)',
-        {
-          _id: 'rx1',
-          packagemaster: [
-            { _id: 'p1' },
-            { _id: 'p2', medtransferdatetime: '2026-12-15' },
-          ],
-        },
-        BASKET,
-      ],
-      [
-        'closed job (prescription level)',
-        { ...RX, medtransferdatetime: '2026-12-15' },
-        BASKET,
-      ],
     ];
+    it('a closed job can change basket too (the only rule is a free basket)', () => {
+      svc
+        .changeBasket({ ...RX, medtransferdatetime: '2026-12-15', packagemaster: [{ _id: 'p1', medtransferdatetime: '2026-12-15' }] }, BASKET)
+        .subscribe();
+      http.expectOne(URL).flush({ status: 200 });
+    });
     for (const [name, rx, basket] of bad) {
       it(`rejects before any HTTP: ${name}`, () => {
         let err: any;

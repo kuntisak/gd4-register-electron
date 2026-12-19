@@ -11,6 +11,8 @@ export interface BasketChangeDeps {
     findBasket(code: string): Observable<any>;
     reprintRows(filter: Record<string, string>): Observable<any>;
     changeBasket(rx: any, basket: Basket): Observable<any>;
+    /** Rows that carried this basket; when absent the basket is not checked for being free. */
+    basketRows?(rfid: string): Observable<any>;
   };
   toast: { success(m: string): void; error(m: string): void };
   computerName(): string;
@@ -91,15 +93,10 @@ export class BasketChangeController {
         this.deps.toast.error(`ไม่พบใบสั่งยา ${code}`);
         return;
       }
-      const rows: any[] = rx.packagemaster ?? [];
-      if (rx.medtransferdatetime || rows.some(p => p?.medtransferdatetime)) {
-        this.deps.toast.error(`ใบสั่งยา ${rx.prescriptionno ?? rx._id} ปิดงานแล้ว ไม่สามารถเปลี่ยนตะกร้าได้`);
-        return;
-      }
-      if (!rows.some(p => p?.basketid)) {
-        this.deps.toast.error(`ใบสั่งยา ${rx.prescriptionno ?? rx._id} ยังไม่ได้จับคู่ตะกร้า กรุณาใช้หน้า Register Prescription`);
-        return;
-      }
+      // The basket belongs to the whole prescription: also take the rows of the other zones (an LED computer
+      // only receives its own zone's rows), so the change reaches every row.
+      rx = await this.withAllRows(rx);
+      // Any prescription may change basket (open, closed, not paired yet): the only rule is a free new basket.
       this.rx = rx;
       this.newBasket = null;
       this.step = 'scan-basket';
@@ -110,6 +107,18 @@ export class BasketChangeController {
       this.busy = false;
       this.activeAction = null;
       this.clearProgress();
+    }
+  }
+
+  private async withAllRows(rx: any): Promise<any> {
+    try {
+      const r = await firstValueFrom(this.deps.order.reprintRows({ _id_prescription: String(rx._id) }));
+      const all: any[] = r?.status === 200 && Array.isArray(r.data) ? r.data.filter((x: any) => x?._id && String(x._id_prescription) === String(rx._id)) : [];
+      const have = new Set((rx.packagemaster ?? []).map((p: any) => String(p._id)));
+      const extra = all.filter(x => !have.has(String(x._id)));
+      return extra.length ? { ...rx, packagemaster: [...(rx.packagemaster ?? []), ...extra] } : rx;
+    } catch {
+      return rx; // the rows already loaded are still changed
     }
   }
 
@@ -153,6 +162,27 @@ export class BasketChangeController {
       if (this.rows().every(p => String(p?.basketid).toLowerCase() === basket.rfid.toLowerCase())) {
         this.deps.toast.error(`ตะกร้า ${basket.no} เป็นตะกร้าเดิมของใบสั่งยานี้ กรุณาสแกนตะกร้าใบอื่น`);
         return;
+      }
+      if (this.deps.order.basketRows) {
+        this.setProgress('กำลังตรวจสอบว่าตะกร้าว่าง...');
+        let used: any;
+        try {
+          used = await firstValueFrom(this.deps.order.basketRows(basket.rfid));
+        } catch {
+          used = null;
+        }
+        if (used?.status !== 200 || !Array.isArray(used.data)) {
+          this.deps.toast.error('ตรวจสอบตะกร้าไม่สำเร็จ กรุณาสแกนตะกร้าอีกครั้ง');
+          return;
+        }
+        const mine = new Set(this.rows().map(p => String(p?._id)));
+        const other = used.data.find((r: any) =>
+          r && typeof r === 'object' && r._id_prescription && String(r._id_prescription) !== String(this.rx?._id) &&
+          !mine.has(String(r._id)) && !r.medtransferdatetime);
+        if (other) {
+          this.deps.toast.error(`ตะกร้า ${basket.no} ไม่ว่าง ถูกจับคู่กับใบสั่งยา ${other.prescriptionno ?? other._id_prescription} อยู่`);
+          return;
+        }
       }
       this.newBasket = basket;
       this.step = 'confirm';

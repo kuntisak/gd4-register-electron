@@ -647,13 +647,13 @@ export class RegisterController {
    * Right before writing: another station may have paired or closed this prescription since it was
    * loaded (several computers can share one device queue). Returns the refusal text, or null to go on.
    */
-  private async pairingBlocked(rxId: string, basket: Basket): Promise<string | null> {
+  private async pairingBlocked(rxId: string, basket: Basket): Promise<{ blocked: string | null; rows: any[] }> {
     const rows = await this.serverRows(rxId);
-    if (rows === null) return 'ตรวจสอบสถานะใบสั่งยาไม่สำเร็จ กรุณาลองใหม่';
-    if (rows.some(r => r.medtransferdatetime)) return 'ใบสั่งยานี้ปิดงานแล้ว (อาจถูกทำจากเครื่องอื่น)';
+    if (rows === null) return { blocked: 'ตรวจสอบสถานะใบสั่งยาไม่สำเร็จ กรุณาลองใหม่', rows: [] };
+    if (rows.some(r => r.medtransferdatetime)) return { blocked: 'ใบสั่งยานี้ปิดงานแล้ว (อาจถูกทำจากเครื่องอื่น)', rows };
     const other = rows.find(r => r.basketid && String(r.basketid).toLowerCase() !== basket.rfid.toLowerCase());
-    if (other) return `ใบสั่งยานี้ถูกจับคู่ตะกร้า ${other.basketno ?? '?'} แล้ว (อาจถูกทำจากเครื่องอื่น) จึงไม่บันทึกทับ`;
-    return null;
+    if (other) return { blocked: `ใบสั่งยานี้ถูกจับคู่ตะกร้า ${other.basketno ?? '?'} แล้ว (อาจถูกทำจากเครื่องอื่น) จึงไม่บันทึกทับ`, rows };
+    return { blocked: null, rows };
   }
 
   /** After both writes: every row must now carry this basket and a register time. Unreadable = not checked. */
@@ -693,7 +693,7 @@ export class RegisterController {
     }
     const actor = user;
     advance('กำลังตรวจสอบใบสั่งยา...');
-    const blocked = await this.pairingBlocked(rx._id, basket);
+    const { blocked, rows: serverRowsNow } = await this.pairingBlocked(rx._id, basket);
     if (blocked) {
       this.flow.basket = null;
       this.pendingBasket = null;
@@ -706,7 +706,13 @@ export class RegisterController {
     const early = this.stickerLabels(rx, this.rows());
     const prep = stickers ? this.deps.print.prepareMedicationLabels?.(early).catch(() => null) ?? null : null;
     const dropPrep = () => { void prep?.then(p => p?.discard()); };
-    const attempt = () => firstValueFrom(this.deps.order.saveRegister(rx, basket, user));
+    // The basket belongs to the whole prescription. This computer may have loaded only its own zone's rows (an LED
+    // cabinet does not receive the SE-MED / CD-med / other LED rows), so every row the server has is written;
+    // otherwise the read-back check below could never match.
+    const known = new Set((rx.packagemaster ?? []).map((p: any) => String(p._id)));
+    const extra = serverRowsNow.filter(r => r?._id && !known.has(String(r._id)));
+    const writeRx = extra.length ? { ...rx, packagemaster: [...(rx.packagemaster ?? []), ...extra] } : rx;
+    const attempt = () => firstValueFrom(this.deps.order.saveRegister(writeRx, basket, user));
     try {
       try {
         await attempt();

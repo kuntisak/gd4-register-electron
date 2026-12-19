@@ -234,14 +234,6 @@ export class OrderService {
           ),
       );
     }
-    if (rx.medtransferdatetime || pkgs.some((p) => p.medtransferdatetime)) {
-      return throwError(
-        () =>
-          new Error(
-            `cannot change basket: prescription ${rx._id} is already closed`,
-          ),
-      );
-    }
     const rows = pkgs.map((p) => ({
       _id: p._id,
       basketid: basket.rfid,
@@ -303,6 +295,15 @@ export class OrderService {
   /** A prescription by its number, whatever day it was made. */
   findByPrescriptionNo(prescriptionno: string): Observable<any> {
     return this.http.post(`${this.baseUrl}/packagemaster/order/filter`, { prescriptionno, startdate: '2000-01-01T00:00:00' });
+  }
+
+  /**
+   * Every row that ever carried this basket (also from earlier days). Slow on the server (4-16 s), so it is
+   * only used where the answer matters: choosing the new basket in basket management.
+   * A basket never used answers ["ไม่พบข้อมูล"] (a string, not a row).
+   */
+  basketRows(rfid: string): Observable<any> {
+    return this.http.post(`${this.baseUrl}/packagemaster/order/basketrfidv2`, { rfid });
   }
 
   /** Today's rows matching the filter keys, e.g. { prescriptionno } or { basketid }. */
