@@ -468,7 +468,7 @@ export class RegisterController {
         this.clearReprint();
         this.checked = new Set();
         this.pendingBasket = null;
-        this.deps.toast.error(`ใบสั่งยา ${rx.prescriptionno ?? rx._id} ปิดงานแล้ว (ดูข้อมูลได้อย่างเดียว กด ล้าง เพื่อรับใบใหม่)`);
+        this.deps.toast.error(`ใบสั่งยา ${rx.prescriptionno ?? rx._id} ปิดงานแล้ว (ดูข้อมูลได้อย่างเดียว กด เคลียร์ เพื่อรับใบใหม่)`);
         return;
       }
       const withBasket = (rx.packagemaster ?? []).filter((p: any) => p?.basketid);
@@ -931,6 +931,21 @@ export class RegisterController {
     this.clearReprint();
     this.deps.toast.success(`พิมพ์ใบนำทาง ${rx.prescriptionno ?? rx._id} ซ้ำแล้ว`);
     this.record('guide', rx);
+    this.clearAfterReprint(rx);
+  }
+
+  /**
+   * A reprint is finished: the screen is cleared to wait for new work. Only when the reprinted prescription is the
+   * one on screen and it is done (paired, or a closed one shown view-only); a prescription still waiting for its
+   * basket stays, and reprinting another prescription's guide never touches the one being worked on.
+   */
+  private clearAfterReprint(rx: any): void {
+    const loaded = this.flow.rx;
+    if (!loaded || String(loaded._id) !== String(rx?._id)) return;
+    if (this.pendingBasket) return;
+    if (this.flow.step !== 'ready-to-close' && !this.closedInfo()) return;
+    this.releaseScreen();
+    void this.deps.queue.refresh();
   }
 
   /** Reprint stickers of the ticked rows of the loaded prescription. Not counted again. */
@@ -1009,6 +1024,8 @@ export class RegisterController {
         if (by?.userID) await this.markSeMedJobs(rx, by);
         if (this.deps.nextAfterPrint?.()) this.releaseScreen();
         void this.deps.queue.refresh();
+      } else {
+        this.clearAfterReprint(rx); // a plain reprint is the last thing to do for this prescription
       }
     } catch (e) {
       console.error('Register reprint sticker error:', e);

@@ -1206,6 +1206,45 @@ describe('pairing a prescription that also has rows of other zones', () => {
   });
 });
 
+describe('the screen is cleared after a finished reprint', () => {
+  it('stickers reprinted for a paired prescription: the screen goes back to waiting', async () => {
+    const f = fakes();
+    await f.c.scanGuide('rx1');
+    await f.c.scanBasket('R9');
+    f.c.selectAll();
+    await f.c.reprintStickers();
+    expect(f.c.flow.rx).toBeNull();
+    expect(f.c.flow.step).toBe('scan-guide');
+  });
+
+  it('a guide reprint of the loaded paired prescription clears the screen, of another one does not', async () => {
+    const f = fakes();
+    f.print.printGuideSheet = vi.fn(async () => ({ success: true }));
+    await f.c.scanGuide('rx1');
+    await f.c.scanBasket('R9');
+    expect(f.c.flow.step).toBe('ready-to-close');
+    // another prescription's guide (typed number, then confirmed) leaves the one being worked on alone
+    f.order.reprintRows = vi.fn(() => of({ status: 200, data: [{ _id: 'z', _id_prescription: 'rx2', prescriptionno: 'P2' }] }));
+    const orig = f.order.scanGuideSheet;
+    f.order.scanGuideSheet = vi.fn((id: string, pc: string) => id === 'rx2' ? of({ status: 200, data: [{ _id: 'rx2', prescriptionno: 'P2', packagemaster: [] }] }) : orig(id, pc));
+    f.c.rxNo = 'P2';
+    await f.c.reprintGuide();
+    await f.c.confirmReprint();
+    expect(f.c.flow.rx?._id).toBe('rx1');
+    f.c.rxNo = '';
+    await f.c.reprintGuide();
+    expect(f.c.flow.rx).toBeNull();
+  });
+
+  it('a prescription still waiting for its basket stays on screen after a guide reprint', async () => {
+    const f = fakes();
+    f.print.printGuideSheet = vi.fn(async () => ({ success: true }));
+    await f.c.scanGuide('rx1');
+    await f.c.reprintGuide();
+    expect(f.c.flow.rx?._id).toBe('rx1');
+  });
+});
+
 describe('basket scans give feedback', () => {
   it('a scan while the first one is still being saved is told, not swallowed', async () => {
     const gate = new Subject<any>();
