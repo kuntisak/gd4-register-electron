@@ -124,11 +124,11 @@
     "register": {
       "targetDeployPath": "\\\\172.16.11.4\\install\\register",
       "publisherURL": "http://172.16.11.4/register",
-      "version": "2.0.5",
-      "build": "2026-12-19T03:43:38.708Z"
+      "version": "2.1.5",
+      "build": "2026-12-19T04:38:34.633Z"
     },
-    "version": "2.0.5",
-    "build": "2026-12-19T03:41:46.830Z"
+    "version": "2.1.5",
+    "build": "2026-12-19T04:36:52.383Z"
   },
   "build": {
     "appId": "com.gd4.register",
