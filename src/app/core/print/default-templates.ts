@@ -300,36 +300,39 @@ export const DEFAULT_GUIDE_TEMPLATE = `<!DOCTYPE html>
     html, body { margin: 0; padding: 0; background: white; color: black; }
     body {
       font-family: 'Angsana New', 'TH Sarabun New', 'Times New Roman', serif;
-      font-size: 20px;
+      font-size: 22px;
       width: 72mm;
     }
     .sheet { box-sizing: border-box; width: 72mm; padding: 4mm 3mm 3mm 3mm; }
     .center { text-align: center; }
-    .hospital { font-size: 32px; font-weight: bold; }
-    .point { font-size: 30px; font-weight: bold; }
-    .outtype { font-size: 28px; font-weight: bold; }
-    .gentime { font-size: 32px; font-weight: bold; }
-    .page { font-size: 16px; }
+    .hospital { font-size: 34px; font-weight: bold; }
+    .point { font-size: 32px; font-weight: bold; }
+    .outtype { font-size: 30px; font-weight: bold; }
+    .gentime { font-size: 34px; font-weight: bold; }
+    .page { font-size: 18px; }
     .qr-row { display: flex; justify-content: space-between; align-items: flex-start; }
     .qr-row img { width: 24mm; height: 24mm; margin-left: 4mm; }
     .qr-right { text-align: right; font-weight: bold; }
-    .express { font-size: 24px; min-height: 22px; }
-    .vn { font-size: 28px; margin-top: 3mm; }
+    .express { font-size: 26px; min-height: 22px; }
+    .vn { font-size: 30px; margin-top: 3mm; }
     .info { margin-top: 4mm; line-height: 1.35; }
     .info b { font-weight: bold; }
     .two { display: flex; }
     .two > span:first-child { width: 55%; }
-    .lab { font-size: 18px; }
+    .lab { font-size: 20px; }
     table { width: 100%; border-collapse: collapse; margin-top: 2mm; }
     thead th { font-weight: bold; text-align: left; padding: 1mm 0 3mm 0; border-bottom: 1.5px solid black; }
     thead tr.gap td { height: 5mm; border-bottom: 1.5px solid black; }
     td { vertical-align: top; padding-top: 2mm; }
+    /* a dashed line between the drugs (not above the first one: the header line is there) */
+    tbody tr.drug td { border-top: 1px dashed black; }
+    tbody tr.drug:first-child td { border-top: none; }
     .loc { width: 17mm; font-weight: bold; }
     .name { font-weight: bold; word-break: break-word; }
     .amt { width: 17mm; text-align: right; font-weight: bold; white-space: nowrap; }
-    .usage { font-size: 18px; padding: 1mm 0 2mm 0; }
-    .footer { border-top: 1px dashed black; margin-top: 2mm; padding-top: 1mm; font-size: 15px; display: flex; justify-content: space-between; }
-    .confirm { margin-top: 3mm; font-size: 18px; }
+    .usage { font-size: 20px; padding: 1mm 0 2mm 0; }
+    .footer { border-top: 1px dashed black; margin-top: 2mm; padding-top: 1mm; font-size: 17px; display: flex; justify-content: space-between; }
+    .confirm { margin-top: 3mm; font-size: 20px; }
     .barcode { text-align: center; margin-top: 3mm; }
     .barcode svg { height: 10mm; max-width: 40mm; }
   </style>
@@ -370,8 +373,8 @@ export const DEFAULT_GUIDE_TEMPLATE = `<!DOCTYPE html>
       </thead>
       <tbody>
         {{#each drugs}}
-        <tr>
-          <td class="loc">{{shelfzone}}<br>{{shelfname}}</td>
+        <tr class="drug">
+          <td class="loc">{{shelfzone}}{{#if shelfname}}<br>{{shelfname}}{{/if}}</td>
           <td class="name">{{orderitemname}}</td>
           <td class="amt">{{orderqty}} {{orderunitcode}}</td>
         </tr>

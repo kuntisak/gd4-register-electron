@@ -2,7 +2,7 @@ import normalGolden from './__fixtures__/sticker-golden/normal.html' with { load
 import multilineGolden from './__fixtures__/sticker-golden/multiline.html' with { loader: 'text' };
 import rduGolden from './__fixtures__/sticker-golden/rdu.html' with { loader: 'text' };
 import { sampleRx, STICKER_FIXTURES } from './__fixtures__/sample-rx';
-import { buildGuideContext, buildStickerContext, buildStickerDocumentContext, codeImages, stickerLines } from './print-context';
+import { buildGuideContext, buildStickerContext, buildStickerDocumentContext, codeImages, stickerLines, guideZoneRank } from './print-context';
 import { compileTemplate } from './template-engine';
 import { sanitizeHtml } from './sanitize';
 import { DEFAULT_GUIDE_TEMPLATE, DEFAULT_STICKER_TEMPLATE } from './default-templates';
@@ -137,5 +137,38 @@ describe('print context (stubbed QR)', () => {
     const labels = [await buildStickerContext({}, {}, {}, NOW)];
     const html = render(DEFAULT_STICKER_TEMPLATE, buildStickerDocumentContext(labels));
     expect(html).not.toMatch(/undefined|null/);
+  });
+});
+
+describe('guide sheet SE-MED location', () => {
+  it('SE-MED rows show the zone only (no repeated shelfname); other zones keep the shelf', async () => {
+    const rx = { _id: 'r', packagemaster: [
+      { _id: '1', orderitemname: 'a', shelfzone: 'LED-B1', shelfname: '304' },
+      { _id: '2', orderitemname: 'b', shelfzone: 'SE-MED', shelfname: 'SE-MED' },
+      { _id: '3', orderitemname: 'c', shelfzone: 'SE MED', shelfname: 'SE-MED' },
+    ] };
+    const ctx = await buildGuideContext(rx);
+    expect(ctx.drugs.map(d => [d.shelfzone, d.shelfname])).toEqual([['LED-B1', '304'], ['SE-MED', ''], ['SE MED', '']]);
+  });
+});
+
+describe('guide sheet zone order', () => {
+  it('A cabinets first, then B..L, X/Z, YL, SE-MED and CD-MED last', () => {
+    const zones = ['CDMed2', 'SE-MED', 'YL', 'LED-Z3', 'LED-K', 'LED-B1', 'LED-A2', 'LED-A1', 'LED-G', 'LED-X2', 'NEW-ZONE'];
+    const sorted = [...zones].sort((a, b) => guideZoneRank(a) - guideZoneRank(b));
+    expect(sorted).toEqual(['LED-A1', 'LED-A2', 'LED-B1', 'LED-G', 'LED-K', 'LED-X2', 'LED-Z3', 'NEW-ZONE', 'YL', 'SE-MED', 'CDMed2']);
+  });
+
+  it('the drug rows follow the zone order and keep the prescription order inside a zone', async () => {
+    const rx = { _id: 'r', packagemaster: [
+      { _id: '1', orderitemname: 'cd', shelfzone: 'CDMed' },
+      { _id: '2', orderitemname: 'k1', shelfzone: 'LED-K' },
+      { _id: '3', orderitemname: 'a', shelfzone: 'LED-A1' },
+      { _id: '4', orderitemname: 'k2', shelfzone: 'LED-K' },
+      { _id: '5', orderitemname: 'se', shelfzone: 'SE-MED' },
+    ] };
+    const ctx = await buildGuideContext(rx);
+    expect(ctx.drugs.map(d => d.orderitemname)).toEqual(['a', 'k1', 'k2', 'se', 'cd']);
+    expect(ctx.zone).toBe('LED-A1, LED-K, SE-MED, CDMed');
   });
 });

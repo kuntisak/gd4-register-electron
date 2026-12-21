@@ -719,6 +719,53 @@ describe('RegisterController reprint (read-only)', () => {
     expect(c.flow.step).toBe('scan-basket'); // the loaded prescription is untouched
   });
 
+  it('reprint guide prefers full cross-zone prescription from getPrescriptionById over zone-scoped scanGuideSheet', async () => {
+    const fullRx = {
+      ...structuredClone(RX),
+      packagemaster: [
+        { _id: 'a', orderitemcode: '111', orderitemname: 'A', shelfzone: 'LED-A1' },
+        { _id: 'b', orderitemcode: '222', orderitemname: 'B', shelfzone: 'SE-MED' },
+        { _id: 'c', orderitemcode: '333', orderitemname: 'C', shelfzone: 'CDMed2' },
+      ],
+    };
+    const { c, order, print } = fakes({
+      order: {
+        getPrescriptionById: vi.fn((id: string) => of({ status: 200, data: { prescription: id === 'rx1' ? [fullRx] : [] } })),
+      },
+    });
+    await c.scanGuide('rx1');
+    order.scanGuideSheet.mockClear();
+    await c.reprintGuide();
+    expect(order.getPrescriptionById).toHaveBeenCalledWith('rx1');
+    expect(order.scanGuideSheet).not.toHaveBeenCalled();
+    expect(print.printGuideSheet).toHaveBeenCalledWith(fullRx);
+    expect(print.printGuideSheet.mock.calls[0][0].packagemaster.map((p: any) => p.shelfzone)).toEqual(['LED-A1', 'SE-MED', 'CDMed2']);
+  });
+
+  it('typed number reprint uses full cross-zone prescription from getPrescriptionById', async () => {
+    const fullOther = {
+      _id: 'rxZ',
+      prescriptionno: 'P7',
+      packagemaster: [
+        { _id: 'p1', shelfzone: 'LED-A1' },
+        { _id: 'p2', shelfzone: 'SE-MED' },
+      ],
+    };
+    const { c, order, print } = fakes({
+      order: {
+        reprintRows: vi.fn(() => rowsFor('rxZ')),
+        getPrescriptionById: vi.fn(() => of({ status: 200, data: { prescription: [fullOther] } })),
+      },
+    });
+    c.rxNo = 'P7';
+    await c.reprintGuide();
+    expect(c.pendingReprint).toEqual(fullOther);
+    await c.confirmReprint();
+    expect(order.getPrescriptionById).toHaveBeenCalledWith('rxZ');
+    expect(order.scanGuideSheet).not.toHaveBeenCalled();
+    expect(print.printGuideSheet).toHaveBeenCalledWith(fullOther);
+  });
+
   it('typed number: resolved with reprintRows then loaded with scanGuideSheet; flow is not changed', async () => {
     const { c, order, print } = fakes({ order: { reprintRows: vi.fn(() => rowsFor('rxZ')) } });
     c.rxNo = ' P7 ';
@@ -1242,6 +1289,17 @@ describe('the screen is cleared after a finished reprint', () => {
     await f.c.scanGuide('rx1');
     await f.c.reprintGuide();
     expect(f.c.flow.rx?._id).toBe('rx1');
+  });
+});
+
+describe('guide sheet reprint lists every zone', () => {
+  it('prints the all-zone prescription, not the own rows of this computer', async () => {
+    const all = { _id: 'rx1', prescriptionno: 'P1', packagemaster: [{ _id: 'a' }, { _id: 'b' }, { _id: 'c' }] };
+    const f = fakes();
+    f.order.getPrescriptionById = vi.fn(() => of({ status: 200, data: { prescription: [all] } }));
+    await f.c.scanGuide('rx1');
+    await f.c.reprintGuide();
+    expect(f.print.printGuideSheet.mock.calls[0][0]).toBe(all);
   });
 });
 

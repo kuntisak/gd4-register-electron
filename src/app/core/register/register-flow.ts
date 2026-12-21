@@ -866,10 +866,14 @@ export class RegisterController {
         }
         id = ids.size === 1 ? [...ids][0] : code; // not a number of today: try it as a guide barcode
       }
-      const res = await firstValueFrom(this.deps.order.scanGuideSheet(id, this.deps.computerName()));
-      let rx = res?.status === 200 ? res.data?.[0] : null;
-      if (!rx?._id && isObjectId(id)) {
-        rx = await this.fetchFullPrescriptionById(id);
+      // Reprint prints the whole prescription across all zones (not just this computer's zone).
+      let rx = await this.fetchFullPrescriptionById(id);
+      if (!rx?._id) {
+        const res = await firstValueFrom(this.deps.order.scanGuideSheet(id, this.deps.computerName()));
+        rx = res?.status === 200 ? res.data?.[0] : null;
+        if (rx?._id && String(rx._id) !== id) {
+          rx = (await this.fetchFullPrescriptionById(String(rx._id))) ?? rx;
+        }
       }
       if (!rx?._id && fallbackRows.length > 0) {
         rx = rxFromPackageRows(id, fallbackRows, code || id);
@@ -926,7 +930,9 @@ export class RegisterController {
   }
 
   private async printReprint(rx: any): Promise<void> {
-    const out = await this.deps.print.printGuideSheet(rx);
+    // The guide lists every zone's drugs: the copy found for this computer only holds its own zone's rows.
+    const all = rx?._id ? await this.fetchFullPrescriptionById(String(rx._id)) : null;
+    const out = await this.deps.print.printGuideSheet(all ?? rx);
     if (!out?.success) throw new Error(out?.error || 'print failed'); // pending target kept for retry
     this.clearReprint();
     this.deps.toast.success(`พิมพ์ใบนำทาง ${rx.prescriptionno ?? rx._id} ซ้ำแล้ว`);

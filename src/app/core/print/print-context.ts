@@ -130,6 +130,25 @@ function ageText(dob: unknown, now: Date): string {
   return `${y}Y ${m}M ${d}D`;
 }
 
+/**
+ * Order of the zones on the guide sheet, after the cabinet layout: the A cabinets at the head, then B ... L, the
+ * X / Z cabinets, YL, SE-MED, and CD-MED at the very end. A zone not in the list goes after Z4 and before YL.
+ */
+const GUIDE_ZONE_ORDER = [
+  'A1', 'A2', 'B1', 'B2', 'C1', 'C2', 'D1', 'D2', 'E1', 'E2', 'F1', 'F2', 'G', 'H', 'I', 'J', 'K', 'L',
+  'X1', 'X2', 'Z1', 'Z2', 'Z3', 'Z4',
+];
+
+export function guideZoneRank(zone: unknown): number {
+  const z = String(zone ?? '').toUpperCase().replace(/\s+/g, '').replace(/^LED-?/, '');
+  const i = GUIDE_ZONE_ORDER.indexOf(z);
+  if (i >= 0) return i;
+  if (z === 'YL') return GUIDE_ZONE_ORDER.length + 1;
+  if (/^SE-?MED$/.test(z)) return GUIDE_ZONE_ORDER.length + 2;
+  if (/^CD-?MED\d*$/.test(z)) return GUIDE_ZONE_ORDER.length + 3;
+  return GUIDE_ZONE_ORDER.length; // unknown zone: between Z4 and YL
+}
+
 export async function buildGuideContext(rx: any, now: Date = new Date()): Promise<GuideContext> {
   rx = rx ?? {};
   const drugsById = new Map<string, any>();
@@ -137,17 +156,22 @@ export async function buildGuideContext(rx: any, now: Date = new Date()): Promis
     if (d?.itemkeyid) drugsById.set(d.itemkeyid, d);
     if (d?.orderitemcode && !drugsById.has(d.orderitemcode)) drugsById.set(d.orderitemcode, d);
   }
-  const rows: any[] = rx.packagemaster?.length ? rx.packagemaster : rx.drugs ?? [];
+  const source: any[] = rx.packagemaster?.length ? rx.packagemaster : rx.drugs ?? [];
+  // Stable: drugs of one zone keep the order of the prescription.
+  const rows = source.map((p, i) => ({ p, i })).sort((a, b) => guideZoneRank(a.p?.shelfzone) - guideZoneRank(b.p?.shelfzone) || a.i - b.i).map(x => x.p);
   const drugs: GuideDrugRow[] = rows.map((p: any) => {
     const src = drugsById.get(p?.itemkeyid) ?? drugsById.get(String(p?.orderitemcode ?? '').split('^')[0]) ?? p ?? {};
+    // SE-MED has no shelf: its shelfname just repeats the zone, so the guide shows the zone only.
+    const zone = s(p?.shelfzone);
+    const isSeMed = /^SE-?MED$/i.test(zone.replace(/\s+/g, ''));
     return {
       orderitemcode: s(p?.orderitemcode),
       orderitemname: s(p?.orderitemname),
       orderqty: s(p?.orderqty),
       orderunitcode: s(p?.orderunitcode),
       orderunitdesc: s(p?.orderunitdesc),
-      shelfzone: s(p?.shelfzone),
-      shelfname: s(p?.shelfname),
+      shelfzone: zone,
+      shelfname: isSeMed ? '' : s(p?.shelfname),
       usage: [src.instructiondesc, src.frequencydesc, src.freetext5].filter(hasText).join(' '),
     };
   });

@@ -168,7 +168,7 @@
     </div>
 
     <!-- 2. Active Prescription / Patient Card -->
-    <div class="panel rx-panel" [class.has-rx]="!!c.flow.rx" [class.premium]="isPremiumRx">
+    <div class="panel rx-panel" [class.has-rx]="!!c.flow.rx" [class.premium]="isPremiumRx" [class.visit-grey]="isGreyVisit">
       @if (c.flow.rx; as rx) {
       @if (specialRxType; as sp) {
       <div class="premium-alert" role="status" aria-live="polite">

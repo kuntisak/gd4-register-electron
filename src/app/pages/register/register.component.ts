@@ -1,4 +1,5 @@
 import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, effect, inject, untracked } from '@angular/core';
+import { isGreyVisitCode } from '../../core/register/visit-code';
 import { FormsModule } from '@angular/forms';
 import { OrderService } from '../../core/services/order.service';
 import { PrintService } from '../../core/services/print.service';
@@ -178,6 +179,11 @@ export class RegisterComponent implements OnInit, OnDestroy {
     const ward = `${rx.wardname ?? ''} ${rx.wardcode ?? ''}`;
     if (/^SMC/i.test(qn) || /SMC/i.test(ward)) return 'SMC';
     return null;
+  }
+
+  /** Visit code (doctorouttypecode) 028 / 029 / 030: the card gets a grey background (Premium / SMC colours win). */
+  get isGreyVisit(): boolean {
+    return !this.isPremiumRx && isGreyVisitCode(this.c.flow.rx?.doctorouttypecode);
   }
 
   /** True when the loaded prescription is PRE (Premium) or SMC queue/clinic. */
