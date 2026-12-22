@@ -92,6 +92,27 @@ describe('OrderService register calls', () => {
     r2.flush({ status: 200, data: [] });
   });
 
+  it('markGuidePrinted sets printdatetime on the prescription; a bad id sends nothing', () => {
+    const id = '6b288731eecbc7153f801591';
+    svc.markGuidePrinted(id).subscribe();
+    const r = http.expectOne(`${BASE}/order/updaterxopd`);
+    expect(r.request.body).toEqual({ _id: id, printdatetime: 'datetime' });
+    r.flush({ status: 200 });
+    let err: any;
+    svc.markGuidePrinted('P1').subscribe({ error: e => (err = e) });
+    expect(err).toBeTruthy();
+    http.expectNone(`${BASE}/order/updaterxopd`);
+  });
+
+  it('markGuidePrinted also sets printdatetime on the rows of the printed sheet', () => {
+    const id = '6b288731eecbc7153f801591';
+    svc.markGuidePrinted(id, [{ _id: 'p1' }, { _id: 'p2' }, {}]).subscribe();
+    http.expectOne(`${BASE}/order/updaterxopd`).flush({ status: 200 });
+    const r = http.expectOne(`${BASE}/packagemaster/updatepackagemaster/update`);
+    expect(r.request.body).toEqual([{ _id: 'p1', printdatetime: 'datetime' }, { _id: 'p2', printdatetime: 'datetime' }]);
+    r.flush({ status: 200 });
+  });
+
   it('saveRegister and closeJob record the full name', () => {
     const who = { userID: 'u1', userName: 'nick', fullname: 'Full Name' };
     svc.saveRegister(RX, BASKET, who).subscribe();

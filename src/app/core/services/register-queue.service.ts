@@ -239,6 +239,10 @@ export class RegisterQueueService {
           this.printFailures.delete(id);
           await this.log.markPrinted(id);
           this.history.add({ prescriptionNo: no, action: 'guide', ...who });
+          // Not waited for: the sheet is already printed, a failed record must not reprint it.
+          this.order.markGuidePrinted?.(id, rx.packagemaster ?? [])?.subscribe({
+            error: e => console.warn('RegisterQueueService: printdatetime update failed', e),
+          });
         }
         else {
           console.warn('RegisterQueueService: guide sheet print failed', res?.error);

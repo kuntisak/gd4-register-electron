@@ -75,6 +75,9 @@ export interface RegisterDeps {
     reprintRows(filter: Record<string, string>): Observable<any>;
     saveRegister(rx: any, basket: Basket, user: RegisterUser, zoneInIds?: string[]): Observable<any>;
     closeJob(rxId: string, user: RegisterUser): Observable<any>;
+    /** rx_opd.printdatetime, after a guide sheet printed. */
+    markGuidePrinted?(rxId: string, rows?: any[]): Observable<any>;
+    restorePrintTime?(row: any): Observable<any>;
     /** SE-MED: marks a package row as prepared by the user (jobdatetime/jobuser). */
     markJobDone?(row: any, user: RegisterUser): Observable<any>;
   };
@@ -809,6 +812,12 @@ export class RegisterController {
         const res = await firstValueFrom(this.deps.order.markJobDone(row, actor));
         if (res?.status !== 200) throw new Error(`status ${res?.status}`);
         row.jobdatetime = res.data?.[0]?.jobdatetime ?? new Date().toISOString();
+        // The job update stamps printdatetime too; it must stay the guide print time.
+        if (row.printdatetime) {
+          this.deps.order.restorePrintTime?.(row).subscribe({
+            error: e => console.warn('Register printdatetime restore failed', e),
+          });
+        }
       } catch (e) {
         failed++;
         console.error('Register job save error:', e);
@@ -939,11 +948,16 @@ export class RegisterController {
   private async printReprint(rx: any): Promise<void> {
     // The guide lists every zone's drugs: the copy found for this computer only holds its own zone's rows.
     const all = rx?._id ? await this.fetchFullPrescriptionById(String(rx._id)) : null;
-    const out = await this.deps.print.printGuideSheet(all ?? rx);
+    const sheet = all ?? rx;
+    const out = await this.deps.print.printGuideSheet(sheet);
     if (!out?.success) throw new Error(out?.error || 'print failed'); // pending target kept for retry
     this.clearReprint();
     this.deps.toast.success(`พิมพ์ใบนำทาง ${rx.prescriptionno ?? rx._id} ซ้ำแล้ว`);
     this.record('guide', rx);
+    // Not waited for: the sheet is already printed, a failed record must not report a failed print.
+    this.deps.order.markGuidePrinted?.(String(rx._id), sheet.packagemaster ?? []).subscribe({
+      error: e => console.warn('Register printdatetime update failed', e),
+    });
     this.clearAfterReprint(rx);
   }
 

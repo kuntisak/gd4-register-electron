@@ -1,5 +1,14 @@
 [
   {
+    "version": "2.1.8",
+    "date": "2026-12-22",
+    "title": "บันทึกเวลาพิมพ์ใบนำทาง (printdatetime)",
+    "highlights": [
+      "พิมพ์ใบนำทางแล้วบันทึก printdatetime ลง rx_opd และแถวยาใน packagemaster ที่อยู่บนใบ",
+      "พิมพ์สติกเกอร์ที่ SE-MED / CD-Med ไม่เขียนทับ printdatetime ของใบนำทาง"
+    ]
+  },
+  {
     "version": "2.1.7",
     "date": "2026-12-22",
     "title": "บันทึก zoneindt ชื่อเต็มผู้ทำงาน และเคลียร์หน้าจอหลัง reprint",

@@ -1292,6 +1292,43 @@ describe('the screen is cleared after a finished reprint', () => {
   });
 });
 
+describe('guide print records printdatetime', () => {
+  it('a successful guide reprint marks the prescription; a failed one does not', async () => {
+    const f = fakes();
+    const mark = vi.fn(() => of({ status: 200 }));
+    (f.order as any).markGuidePrinted = mark;
+    f.print.printGuideSheet = vi.fn(async () => ({ success: true }));
+    await f.c.scanGuide('rx1');
+    await f.c.reprintGuide();
+    expect(mark).toHaveBeenCalledWith('rx1', expect.any(Array));
+
+    mark.mockClear();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    f.print.printGuideSheet = vi.fn(async () => ({ success: false, error: 'x' }));
+    await f.c.reprintGuide();
+    expect(mark).not.toHaveBeenCalled();
+  });
+});
+
+describe('printdatetime stays the guide print time', () => {
+  it('after the job update at a manual zone, the row gets its earlier printdatetime back', async () => {
+    const rows = [
+      { _id: 'a', seq: 1, orderqty: 1, shelfzone: 'SE-MED', printdatetime: '2026-12-22T01:00:00.000Z' },
+      { _id: 'b', seq: 2, orderqty: 1, shelfzone: 'SE-MED' },
+    ];
+    const f = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [{ _id: 'rx1', prescriptionno: 'P1', drugs: [{ _id: 'd1', seq: 1 }, { _id: 'd2', seq: 2 }], packagemaster: rows }] })) } });
+    f.deps.requireBadge = () => true;
+    f.deps.ownZones = () => ['SE-MED'];
+    f.deps.confirmUser = vi.fn(async () => ({ userID: 'u7', userName: 'Pharmacist' }) as any);
+    f.deps.order.markJobDone = vi.fn(() => of({ status: 200, data: [{ jobdatetime: '2026-12-22T03:00:00Z' }] }));
+    const restore = vi.fn(() => of({ status: 200 }));
+    f.deps.order.restorePrintTime = restore;
+    await f.c.scanGuide('rx1');
+    await f.c.scanBasket('R9');
+    expect(restore.mock.calls.map((c: any[]) => [c[0]._id, c[0].printdatetime])).toEqual([['a', '2026-12-22T01:00:00.000Z']]);
+  });
+});
+
 describe('the paired banner is cleared after a reprint', () => {
   const banner = { prescriptionNo: 'P0', qn: 'A 1', patientName: 'x', basketNo: 1, stickers: 0, at: 0 };
 

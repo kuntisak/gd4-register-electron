@@ -211,6 +211,34 @@ export class OrderService {
   }
 
   /**
+   * printdatetime = when the guide sheet was printed: recorded on the prescription and on the rows that are on the
+   * printed sheet (the server stamps the time).
+   */
+  markGuidePrinted(rxId: string, rows: readonly any[] = []): Observable<any> {
+    // The backend upserts: a bad id would create a junk document.
+    if (!/^[0-9a-f]{24}$/i.test(String(rxId ?? ''))) {
+      return throwError(() => new Error(`cannot mark guide printed: bad prescription id (${rxId})`));
+    }
+    const onSheet = rows.filter(r => r?._id).map(r => ({ _id: String(r._id), printdatetime: 'datetime' }));
+    const prescription = this.http.post(`${this.baseUrl}/order/updaterxopd`, { _id: rxId, printdatetime: 'datetime' });
+    if (onSheet.length === 0) return prescription;
+    return prescription.pipe(
+      switchMap(() => this.http.post(`${this.baseUrl}/packagemaster/updatepackagemaster/update`, onSheet)),
+    );
+  }
+
+  /**
+   * Puts a row's printdatetime (the guide print time) back: the job update made when stickers print overwrites it
+   * on the server with the sticker time.
+   */
+  restorePrintTime(row: { _id: string; printdatetime?: unknown }): Observable<any> {
+    if (!row?._id || !row.printdatetime) return throwError(() => new Error('cannot restore print time'));
+    return this.http.post(`${this.baseUrl}/packagemaster/updatepackagemaster/update`, [
+      { _id: String(row._id), printdatetime: row.printdatetime },
+    ]);
+  }
+
+  /**
    * Moves an already-paired, still-open prescription to another basket: rewrites
    * basketid/basketno on every row and nothing else (regisdatetime/regis user stay).
    * Refuses a closed job (medtransferdatetime) before any HTTP.

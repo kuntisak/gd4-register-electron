@@ -132,6 +132,18 @@ describe('RegisterQueueService', () => {
     expect(svc.head()).toBeNull();
   });
 
+  it('an automatic guide print marks printdatetime once; a failed print does not', async () => {
+    const mark = vi.fn(() => ({ subscribe: () => {} }));
+    (order as any).markGuidePrinted = mark;
+    print.printGuideSheet = vi.fn().mockResolvedValueOnce({ success: false }).mockResolvedValue({ success: true });
+    make();
+    await svc.refresh(); await flush();
+    expect(mark).not.toHaveBeenCalled();
+    await svc.refresh(); await flush();
+    await svc.refresh(); await flush();
+    expect(mark.mock.calls).toEqual([[String(rx._id), (rx as any).packagemaster ?? []]]);
+  });
+
   it('(b) the same rx on later polls is not printed again', async () => {
     make();
     for (let i = 0; i < 3; i++) { await svc.refresh(); await flush(); }
