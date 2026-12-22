@@ -32,6 +32,10 @@ export class RegisterQueueService {
   private rerun = false;
   /** deviceCode of this computer's devices (firstzone matches on them); looked up once, reset on restart/stop. */
   private shelfCodes: string[] = [];
+  /** Ids of the last waiting list that could be read (a pairing drops a prescription from it). */
+  private waitingIds: string[] = [];
+  /** Sheets the operator stopped waiting for (auto off, then on). */
+  private released = new Set<string>();
   /** Guide prints that failed: retried with a growing pause instead of on every poll. */
   private printFailures = new Map<string, { n: number; at: number }>();
 
@@ -92,11 +96,20 @@ export class RegisterQueueService {
     this.rerun = false;
     this.resetAuto = true;
     this.shelfCodes = [];
+    this.waitingIds = [];
     this.head.set(null);
   }
 
   setAuto(on: boolean): void {
+    // Way out when a printed sheet never gets a basket: switching auto back on stops waiting for it.
+    if (on && !this.autoOn()) this.unpaired().forEach(id => this.released.add(id));
     this.autoOn.set(on);
+  }
+
+  /** Printed today and still waiting for a basket: while there is one, nothing else is auto-printed. */
+  private unpaired(): string[] {
+    const sent = new Set([...this.log.printedToday(), ...this.inFlight]);
+    return this.waitingIds.filter(id => sent.has(id));
   }
 
   addStickers(n: number): void {
@@ -160,7 +173,9 @@ export class RegisterQueueService {
       // PRE first, then SMC, then A / B / express together, then the rest (firstzone alone only knows express first).
       const chosen = (waitingList?.length ? pickNextRx(waitingList) : null) ?? fetched;
       this.head.set(chosen);
-      if (this.autoOn()) {
+      if (waitingList) this.waitingIds = waitingList.filter((r: any) => r._id).map((r: any) => String(r._id));
+      // An express or PRE sheet goes next, not on top of one that still has no basket.
+      if (this.autoOn() && this.unpaired().every(id => this.released.has(id))) {
         const now = Date.now();
         const cooling = [...this.printFailures].filter(([, f]) => now - f.at < Math.min((f.n - 1) * 30_000, 300_000)).map(([id]) => id);
         const pick = nextToPrint(chosen, new Set([...this.log.printedIds(), ...this.inFlight, ...cooling]));

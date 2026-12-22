@@ -144,6 +144,75 @@ describe('RegisterQueueService', () => {
     expect(mark.mock.calls).toEqual([[String(rx._id), (rx as any).packagemaster ?? []]]);
   });
 
+  describe('one unpaired guide sheet at a time', () => {
+    const a = { _id: 'rx1', qn: 'J 1', genorderdatetime: '2026-12-22T01:00:00Z' };
+    const urgent = { _id: 'ex1', qn: 'J 2', expressmed: '1', genorderdatetime: '2026-12-22T02:00:00Z' };
+    let waiting: any[];
+
+    beforeEach(() => {
+      waiting = [a];
+      (order as any).getDevices = vi.fn(() => of({ status: 200, data: [{ deviceCode: 'LED-Z3' }] }));
+      (order as any).getWaitingRx = vi.fn(() => of({ status: 200, data: waiting }));
+      order.getNextRegister = vi.fn(() => hit(waiting[0]));
+      (order as any).scanGuideSheet = vi.fn((id: string) => of({ status: 200, data: [waiting.find(r => r._id === id)] }));
+    });
+
+    const poll2 = async () => { await svc.refresh(); await flush(); };
+    const printedIds = () => print.printGuideSheet.mock.calls.map((c: any[]) => c[0]._id);
+
+    it('an express prescription waits until the printed sheet is paired, then goes first', async () => {
+      make();
+      await poll2();
+      waiting = [a, urgent];
+      await poll2();
+      expect(svc.head()?._id).toBe('ex1');
+      expect(printedIds()).toEqual(['rx1']);
+      waiting = [urgent]; // rx1 got its basket
+      await poll2();
+      expect(printedIds()).toEqual(['rx1', 'ex1']);
+    });
+
+    it('does not print while the first sheet is still coming out of the printer', async () => {
+      let done!: (v: any) => void;
+      print.printGuideSheet = vi.fn(() => new Promise(r => { done = r; }));
+      make();
+      await poll2();
+      waiting = [a, urgent];
+      await poll2();
+      done({ success: true }); await flush(); // nothing was queued behind the first one
+      expect(printedIds()).toEqual(['rx1']);
+    });
+
+    it('keeps waiting when the list cannot be read for a moment', async () => {
+      make();
+      await poll2();
+      (order as any).getWaitingRx = vi.fn(() => throwError(() => new Error('down')));
+      order.getNextRegister = vi.fn(() => hit(urgent));
+      await poll2();
+      expect(printedIds()).toEqual(['rx1']);
+    });
+
+    it('turning auto off and on again lets the next sheet print when one is never paired', async () => {
+      make();
+      await poll2();
+      waiting = [a, urgent];
+      await poll2();
+      svc.setAuto(false);
+      svc.setAuto(true);
+      await poll2();
+      expect(printedIds()).toEqual(['rx1', 'ex1']);
+    });
+
+    it('a sheet printed on an earlier day does not block today', async () => {
+      files[PRINTLOG_FILE] = { '2026-12-21': { guides: ['rx1'], stickers: 0, paired: 0 } };
+      vi.setSystemTime(new Date(2026, 11, 22, 9, 0, 0));
+      waiting = [a, urgent];
+      make();
+      await poll2();
+      expect(printedIds()).toEqual(['ex1']);
+    });
+  });
+
   it('(b) the same rx on later polls is not printed again', async () => {
     make();
     for (let i = 0; i < 3; i++) { await svc.refresh(); await flush(); }

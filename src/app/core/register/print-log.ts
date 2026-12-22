@@ -71,6 +71,10 @@ export class PrintLog {
     return s;
   }
 
+  printedToday(): Set<string> {
+    return new Set(this.data[dayKey(this.now())]?.guides ?? []);
+  }
+
   stickersToday(): number {
     return this.data[dayKey(this.now())]?.stickers ?? 0;
   }
