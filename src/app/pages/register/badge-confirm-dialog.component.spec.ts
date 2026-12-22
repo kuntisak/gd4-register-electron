@@ -10,7 +10,7 @@ describe('BadgeConfirmDialogComponent', () => {
   let cancelled = 0;
 
   beforeEach(() => {
-    auth = { loginbarcode: vi.fn(() => of({ status: 200, data: { userID: 'u7', userName: 'Pharmacist' } })) };
+    auth = { loginbarcode: vi.fn(() => of({ status: 200, data: { userID: 'u7', userName: 'Pharmacist', fullname: 'Full Name' } })) };
     TestBed.configureTestingModule({ imports: [BadgeConfirmDialogComponent], providers: [{ provide: AuthService, useValue: auth }] });
     c = TestBed.createComponent(BadgeConfirmDialogComponent).componentInstance;
     confirmed = [];
@@ -23,7 +23,7 @@ describe('BadgeConfirmDialogComponent', () => {
     c.code = 'gd4|abc123';
     c.submit();
     expect(auth.loginbarcode).toHaveBeenCalledWith('abc123');
-    expect(confirmed).toEqual([{ userID: 'u7', userName: 'Pharmacist' }]);
+    expect(confirmed).toEqual([{ userID: 'u7', userName: 'Pharmacist', fullname: 'Full Name' }]);
   });
 
   it('a code without gd4| is refused without a request', () => {

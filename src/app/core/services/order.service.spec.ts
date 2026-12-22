@@ -74,6 +74,36 @@ describe('OrderService register calls', () => {
     expect(out.status).toBe(200);
   });
 
+  it('saveRegister adds zoneindt only to the rows given as the zone rows', () => {
+    svc.saveRegister(RX, BASKET, USER, ['p2']).subscribe();
+    const r1 = http.expectOne(`${BASE}/packagemaster/updatepackagemaster/update`);
+    expect(r1.request.body.map((r: any) => [r._id, r.zoneindt])).toEqual([['p1', undefined], ['p2', 'datetime']]);
+    r1.flush({ status: 400 });
+  });
+
+  it('markJobDone sends the full name (never the id) and the job time', () => {
+    svc.markJobDone({ _id: 'p1', seq: 2 }, { userID: 'u1', userName: 'nick', fullname: 'Tester' }).subscribe();
+    const r = http.expectOne(`${BASE}/order/device/package/job/update`);
+    expect(r.request.body).toEqual({ _id: 'p1', seq: 2, jobuserid: 'u1', jobusername: 'Tester', jobdatetime: 'datetime' });
+    r.flush({ status: 200, data: [] });
+    svc.markJobDone({ _id: 'p1' }, { userID: 'u1', userName: '' }).subscribe();
+    const r2 = http.expectOne(`${BASE}/order/device/package/job/update`);
+    expect(r2.request.body.jobusername).toBe('');
+    r2.flush({ status: 200, data: [] });
+  });
+
+  it('saveRegister and closeJob record the full name', () => {
+    const who = { userID: 'u1', userName: 'nick', fullname: 'Full Name' };
+    svc.saveRegister(RX, BASKET, who).subscribe();
+    const r1 = http.expectOne(`${BASE}/packagemaster/updatepackagemaster/update`);
+    expect(r1.request.body.map((r: any) => r.regisusername)).toEqual(['Full Name', 'Full Name']);
+    r1.flush({ status: 400 });
+    svc.closeJob('rx1', who).subscribe();
+    const r2 = http.expectOne(`${BASE}/order/orderendjob`);
+    expect(r2.request.body.medtransferusername).toBe('Full Name');
+    r2.flush({ status: 200 });
+  });
+
   it('saveRegister sends nothing else and errors when the first write answers 400', () => {
     let err: any;
     svc.saveRegister(RX, BASKET, USER).subscribe({ error: (e) => (err = e) });

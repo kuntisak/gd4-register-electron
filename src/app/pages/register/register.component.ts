@@ -58,7 +58,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
     toast: this.toast,
     user: () => {
       const u = this.auth.getUser();
-      return u?.userID ? { userID: String(u.userID), userName: String(u.userName ?? '') } : null;
+      return u?.userID ? { userID: String(u.userID), userName: String(u.userName ?? ''), fullname: String(u.fullname ?? '') } : null;
     },
     computerName: () => this.settings.computerName(),
     requireBadge: () => this.requireBadge,

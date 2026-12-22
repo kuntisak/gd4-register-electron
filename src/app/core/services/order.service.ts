@@ -143,7 +143,9 @@ export class OrderService {
   saveRegister(
     rx: { _id: string; packagemaster: { _id: string }[] },
     basket: { rfid: string; no: number },
-    user: { userID: string; userName: string },
+    user: { userID: string; userName: string; fullname?: string },
+    /** Rows of the zone this guide sheet was printed for: they also get zoneindt (the time the prescription arrived at the zone). */
+    zoneInIds: readonly string[] = [],
   ): Observable<any> {
     // The backend upserts: a missing/empty id would create a junk document.
     const pkgs = rx?.packagemaster;
@@ -163,13 +165,15 @@ export class OrderService {
           ),
       );
     }
+    const zoneIn = new Set(zoneInIds.map(String));
     const rows = pkgs.map((p) => ({
       _id: p._id,
       basketid: basket.rfid,
       basketno: String(basket.no),
       regisdatetime: 'datetime',
       regisuserid: user.userID,
-      regisusername: user.userName,
+      regisusername: user.fullname || user.userName,
+      ...(zoneIn.has(String(p._id)) ? { zoneindt: 'datetime' } : {}),
     }));
     const fail = (step: 1 | 2) => (e: any) =>
       throwError(() =>
@@ -255,7 +259,7 @@ export class OrderService {
   /** ปิดงาน: sets medtransfer* on the prescription's rows. Call for nothing else. */
   closeJob(
     rxId: string,
-    user: { userID: string; userName: string },
+    user: { userID: string; userName: string; fullname?: string },
   ): Observable<any> {
     if (!rxId || !user?.userID) {
       return throwError(
@@ -265,7 +269,7 @@ export class OrderService {
     return this.http.post(`${this.baseUrl}/order/orderendjob`, {
       _id_prescription: rxId,
       medtransferuserid: user.userID,
-      medtransferusername: user.userName,
+      medtransferusername: user.fullname || user.userName,
     });
   }
 
@@ -273,7 +277,7 @@ export class OrderService {
    * Marks one package row as prepared (jobdatetime, jobuser*, printdatetime) - the same call the LED program
    * makes when a drug is picked. Used for SE-MED rows, which nobody picks at a cabinet.
    */
-  markJobDone(row: { _id: string; seq?: number; seqrun?: number }, user: { userID: string; userName: string }): Observable<any> {
+  markJobDone(row: { _id: string; seq?: number; seqrun?: number }, user: { userID: string; userName: string; fullname?: string }): Observable<any> {
     if (!row?._id || !user?.userID) {
       return throwError(() => new Error('cannot mark job: missing row id or user id'));
     }
@@ -281,7 +285,10 @@ export class OrderService {
       _id: row._id,
       seq: Number(row.seq ?? row.seqrun ?? 0),
       jobuserid: user.userID,
-      jobusername: user.userName || user.userID,
+      // Always the person's full name, never the user id.
+      jobusername: user.fullname || user.userName || '',
+      // Recorded when the stickers are printed. The server stamps the time itself.
+      jobdatetime: 'datetime',
     });
   }
 

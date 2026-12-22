@@ -1292,6 +1292,44 @@ describe('the screen is cleared after a finished reprint', () => {
   });
 });
 
+describe('the paired banner is cleared after a reprint', () => {
+  const banner = { prescriptionNo: 'P0', qn: 'A 1', patientName: 'x', basketNo: 1, stickers: 0, at: 0 };
+
+  it('guide reprint by typed number with nothing on screen clears the banner', async () => {
+    const f = fakes();
+    f.print.printGuideSheet = vi.fn(async () => ({ success: true }));
+    f.order.reprintRows = vi.fn(() => of({ status: 200, data: [{ _id: 'z', _id_prescription: 'rx1', prescriptionno: 'P1' }] }));
+    f.c.lastPaired = banner;
+    f.c.rxNo = 'P1';
+    await f.c.reprintGuide();
+    await f.c.confirmReprint();
+    expect(f.c.lastPaired).toBeNull();
+    expect(f.c.rxNo).toBe('');
+  });
+
+  it('a sticker reprint of the paired prescription leaves nothing on screen', async () => {
+    const f = fakes();
+    await f.c.scanGuide('rx1');
+    await f.c.scanBasket('R9');
+    f.c.selectAll();
+    await f.c.reprintStickers();
+    expect(f.c.flow.rx).toBeNull();
+    expect(f.c.lastPaired).toBeNull();
+  });
+
+  it('a failed reprint keeps the banner', async () => {
+    const f = fakes();
+    f.print.printGuideSheet = vi.fn(async () => ({ success: false, error: 'x' }));
+    f.order.reprintRows = vi.fn(() => of({ status: 200, data: [{ _id: 'z', _id_prescription: 'rx1', prescriptionno: 'P1' }] }));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    f.c.lastPaired = banner;
+    f.c.rxNo = 'P1';
+    await f.c.reprintGuide();
+    await f.c.confirmReprint();
+    expect(f.c.lastPaired).toEqual(banner);
+  });
+});
+
 describe('guide sheet reprint lists every zone', () => {
   it('prints the all-zone prescription, not the own rows of this computer', async () => {
     const all = { _id: 'rx1', prescriptionno: 'P1', packagemaster: [{ _id: 'a' }, { _id: 'b' }, { _id: 'c' }] };
@@ -1366,6 +1404,18 @@ describe('only the rows of the own zones of this computer', () => {
   it('unknown zones keep the old behaviour (every row)', async () => {
     const f = await paired([]);
     expect(f.print.printMedicationLabels.mock.calls[0][0]).toHaveLength(3);
+  });
+
+  it('pairing marks zoneindt on the rows of this computer\'s zone only', async () => {
+    const f = await paired(['LED-B1']);
+    expect((f.deps.order.saveRegister as any).mock.calls[0][3]).toEqual(['c']);
+  });
+
+  it('a computer with several zones marks all of its rows; unknown zones mark nothing', async () => {
+    const two = await paired(['SE-MED', 'cdmed2']);
+    expect((two.deps.order.saveRegister as any).mock.calls[0][3]).toEqual(['a', 'b']);
+    const none = await paired([]);
+    expect((none.deps.order.saveRegister as any).mock.calls[0][3]).toEqual([]);
   });
 });
 

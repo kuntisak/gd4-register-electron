@@ -546,7 +546,7 @@ export class BadgeConfirmDialogComponent implements AfterViewInit {
         this.busy = false;
         const u = res?.data;
         if (res?.status == 200 && u?.userID) {
-          this.confirmed.emit({ userID: String(u.userID), userName: String(u.userName ?? '') });
+          this.confirmed.emit({ userID: String(u.userID), userName: String(u.userName ?? ''), fullname: String(u.fullname ?? '') });
         } else {
           this.error = 'ไม่พบบัตรนี้ในระบบ กรุณาสแกนใหม่';
           this.refocus();

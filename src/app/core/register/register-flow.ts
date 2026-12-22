@@ -6,7 +6,8 @@ import { isManualZone } from './device-roles';
 
 export type FlowStep = 'scan-guide' | 'scan-basket' | 'ready-to-close';
 export type Basket = { rfid: string; no: number };
-export type RegisterUser = { userID: string; userName: string };
+/** fullname is the person's full name from the login / badge lookup; job records use it. */
+export type RegisterUser = { userID: string; userName: string; fullname?: string };
 export type ProgressState = { label: string; step: number; total: number };
 export type LastPairedSummary = {
   prescriptionNo: string;
@@ -72,7 +73,7 @@ export interface RegisterDeps {
     findByPrescriptionNo?(prescriptionno: string): Observable<any>;
     findBasket(code: string): Observable<any>;
     reprintRows(filter: Record<string, string>): Observable<any>;
-    saveRegister(rx: any, basket: Basket, user: RegisterUser): Observable<any>;
+    saveRegister(rx: any, basket: Basket, user: RegisterUser, zoneInIds?: string[]): Observable<any>;
     closeJob(rxId: string, user: RegisterUser): Observable<any>;
     /** SE-MED: marks a package row as prepared by the user (jobdatetime/jobuser). */
     markJobDone?(row: any, user: RegisterUser): Observable<any>;
@@ -712,7 +713,13 @@ export class RegisterController {
     const known = new Set((rx.packagemaster ?? []).map((p: any) => String(p._id)));
     const extra = serverRowsNow.filter(r => r?._id && !known.has(String(r._id)));
     const writeRx = extra.length ? { ...rx, packagemaster: [...(rx.packagemaster ?? []), ...extra] } : rx;
-    const attempt = () => firstValueFrom(this.deps.order.saveRegister(writeRx, basket, user));
+    // The guide sheet was printed at this computer's zone: its rows (not yet marked) get zoneindt with the pairing.
+    // Unknown own zones: nothing is marked (the zone must not be guessed).
+    const knownZones = (this.deps.ownZones?.() ?? []).some(z => String(z).trim());
+    const zoneInIds = knownZones
+      ? this.ownRows(writeRx.packagemaster ?? []).filter((p: any) => p?._id && !p.zoneindt).map((p: any) => String(p._id))
+      : [];
+    const attempt = () => firstValueFrom(this.deps.order.saveRegister(writeRx, basket, user, zoneInIds));
     try {
       try {
         await attempt();
@@ -946,6 +953,7 @@ export class RegisterController {
    * basket stays, and reprinting another prescription's guide never touches the one being worked on.
    */
   private clearAfterReprint(rx: any): void {
+    this.lastPaired = null; // the "paired" banner of an earlier prescription still shows its patient: take it away
     const loaded = this.flow.rx;
     if (!loaded || String(loaded._id) !== String(rx?._id)) return;
     if (this.pendingBasket) return;
