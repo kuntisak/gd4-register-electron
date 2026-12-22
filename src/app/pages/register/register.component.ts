@@ -1,5 +1,6 @@
 import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, effect, inject, untracked } from '@angular/core';
-import { isGreyVisitCode } from '../../core/register/visit-code';
+import { cardTheme } from '../../core/register/card-theme';
+import { isExpressRx } from '../../core/register/queue-poller';
 import { FormsModule } from '@angular/forms';
 import { OrderService } from '../../core/services/order.service';
 import { PrintService } from '../../core/services/print.service';
@@ -181,9 +182,15 @@ export class RegisterComponent implements OnInit, OnDestroy {
     return null;
   }
 
-  /** Visit code (doctorouttypecode) 028 / 029 / 030: the card gets a grey background (Premium / SMC colours win). */
-  get isGreyVisit(): boolean {
-    return !this.isPremiumRx && isGreyVisitCode(this.c.flow.rx?.doctorouttypecode);
+  /** Grey card: visit codes 028 / 029 / 030 and every queue other than PRE, SMC, A and B. */
+  get isGreyCard(): boolean {
+    const rx = this.c.flow.rx;
+    return !!rx && cardTheme(rx, this.specialRxType) === 'grey';
+  }
+
+  /** Express (ยาด่วน) prescription: the bar above the queue number turns red. */
+  get isExpress(): boolean {
+    return isExpressRx(this.c.flow.rx);
   }
 
   /** True when the loaded prescription is PRE (Premium) or SMC queue/clinic. */

@@ -228,11 +228,11 @@ export class RegisterController {
    * Sticker labels follow the prescription (rx_opd drugs), not the pack split: package rows that belong to the
    * same drug (e.g. 300 + 200 of one METFORMIN) give ONE label with the prescribed quantity.
    */
-  private stickerLabels(rx: any, pick: any[]): { rx: any; drug: any }[] {
-    pick = this.ownRows(pick);
+  private stickerLabels(rx: any, pick: any[], anyZone = false): { rx: any; drug: any }[] {
+    if (!anyZone) pick = this.ownRows(pick);
     const drugs = this.leftRows();
     if (!drugs.length || pick.length < 2) return pick.map(drug => ({ rx, drug }));
-    const all = this.ownRows();
+    const all = anyZone ? this.rows() : this.ownRows();
     const out: { rx: any; drug: any }[] = [];
     const groups = new Map<number, any[]>();
     for (const row of pick) {
@@ -260,8 +260,10 @@ export class RegisterController {
     const rx = this.flow.rx;
     if (!rx) return 0;
     const pick = checkedOnly ? this.rows().filter(r => this.checked.has(String(r._id))) : this.rows();
-    return this.stickerLabels(rx, pick).length;
+    return this.stickerLabels(rx, pick, checkedOnly && this.printingTicked).length;
   }
+  /** True while the RePrint Sticker button works: the operator ticked the rows, so their zone does not matter. */
+  private printingTicked = false;
   /** Original prescription drugs from rx_opd (before pack splitting), sorted by seq. */
   leftRows(): any[] {
     const list: any[] = this.flow.rx?.drugs ?? [];
@@ -805,7 +807,28 @@ export class RegisterController {
   private async markSeMedJobs(rx: any, actor: RegisterUser): Promise<void> {
     if (!this.deps.requireBadge?.() || !this.deps.order.markJobDone) return;
     const isManual = (r: any) => isManualZone(r?.shelfzone) || isManualZone(r?.shelfname);
-    const pending = this.ownRows(rx.packagemaster ?? []).filter((p: any) => p?._id && isManual(p) && !p.jobdatetime);
+    await this.markJobs(this.ownRows(rx.packagemaster ?? []).filter((p: any) => p?._id && isManual(p) && !p.jobdatetime), actor);
+  }
+
+  /** The cabinet may have recorded these rows after the scan: read them again so that record is not overwritten. */
+  private async stillUnprepared(rx: any, rows: any[]): Promise<any[]> {
+    // All zones first: itemidentify only returns this computer's own rows.
+    let doc = await this.fetchFullPrescriptionById(String(rx._id));
+    if (!doc?.packagemaster?.length) {
+      const res = await firstValueFrom(this.deps.order.scanGuideSheet(String(rx._id), this.deps.computerName()));
+      if (res?.status !== 200) throw new Error(`status ${res?.status}`);
+      doc = res.data?.[0];
+    }
+    const fresh = new Map<string, any>((doc?.packagemaster ?? []).map((p: any) => [String(p._id), p]));
+    for (const row of rows) {
+      const now = fresh.get(String(row._id));
+      if (now?.jobdatetime) Object.assign(row, { jobdatetime: now.jobdatetime, jobusername: now.jobusername });
+    }
+    return rows.filter(r => !r.jobdatetime);
+  }
+
+  private async markJobs(pending: any[], actor: RegisterUser): Promise<void> {
+    if (!this.deps.order.markJobDone) return;
     let failed = 0;
     for (const row of pending) {
       try {
@@ -1022,17 +1045,26 @@ export class RegisterController {
   async reprintStickers(opts?: { finish?: boolean }): Promise<void> {
     if (this.busy || this.closing) return;
     const rx = this.flow.rx;
-    const labels = this.stickerLabels(rx, this.rows().filter(r => this.checked.has(String(r._id))));
+    // The button prints what was ticked; the automatic first print (finish) stays within this computer's zones.
+    const anyZone = !opts?.finish;
+    const labels = this.stickerLabels(rx, this.rows().filter(r => this.checked.has(String(r._id))), anyZone);
     if (!rx || labels.length === 0) {
       this.deps.toast.error('กรุณาเลือกรายการยาที่ต้องการพิมพ์สติ๊กเกอร์');
       return;
     }
-    // A reprint never asks for the badge; only the first print of an order (finish) does, to record who prepared it.
-    const needBadge = !!opts?.finish && !!this.deps.requireBadge?.();
-    const total = needBadge ? 2 : 1;
     this.busy = true;
     this.activeAction = 'reprint-sticker';
+    this.printingTicked = anyZone;
     try {
+      // Rows nobody has prepared: printing their stickers records the job, so the preparer's badge is asked.
+      let unprepared: any[] = [];
+      if (!this.closedInfo() && this.deps.order.markJobDone && this.deps.confirmUser) {
+        unprepared = this.rows().filter(r => this.checked.has(String(r._id)) && r._id && !r.jobdatetime);
+        if (unprepared.length && !opts?.finish) unprepared = await this.stillUnprepared(rx, unprepared);
+      }
+      // A plain reprint of prepared rows needs no badge; the first print of an order (finish) does.
+      const needBadge = opts?.finish ? !!this.deps.requireBadge?.() : unprepared.length > 0;
+      const total = needBadge ? 2 : 1;
       let by: RegisterUser | null = null;
       if (needBadge) {
         this.setProgress('รอสแกนบัตรผู้จัดยา', 1, total);
@@ -1053,6 +1085,7 @@ export class RegisterController {
         if (this.deps.nextAfterPrint?.()) this.releaseScreen();
         void this.deps.queue.refresh();
       } else {
+        if (by?.userID) await this.markJobs(unprepared, by);
         this.clearAfterReprint(rx); // a plain reprint is the last thing to do for this prescription
       }
     } catch (e) {
@@ -1061,6 +1094,7 @@ export class RegisterController {
     } finally {
       this.busy = false;
       this.activeAction = null;
+      this.printingTicked = false;
       this.clearProgress();
     }
   }

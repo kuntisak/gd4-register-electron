@@ -1079,6 +1079,84 @@ describe('SE-MED job record', () => {
   });
 });
 
+describe('reprinting stickers of rows that are not prepared yet', () => {
+  const badge = { userID: 'u7', userName: 'Pharmacist' };
+  const DONE = '2026-12-22T02:00:00Z';
+  const rxWith = (jobA: string | null, jobB: string | null, over: Record<string, any> = {}) => ({
+    ...RX, regisdatetime: '2026-12-22T01:00:00Z',
+    packagemaster: [
+      { _id: 'a', basketid: 'R9', basketno: '9', shelfzone: 'LED-Z3', jobdatetime: jobA },
+      { _id: 'b', basketid: 'R9', basketno: '9', shelfzone: 'LED-Z3', jobdatetime: jobB },
+    ],
+    ...over,
+  });
+  async function loaded(rx: () => any) {
+    const f = fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [rx()] })) } });
+    f.deps.confirmUser = vi.fn(async () => badge as any);
+    f.deps.order.markJobDone = vi.fn((_row: any, _user: any) => of({ status: 200, data: [{ jobdatetime: DONE }] }));
+    await f.c.scanGuide('rx1');
+    return f;
+  }
+  const marked = (f: any) => f.deps.order.markJobDone.mock.calls.map((c: any[]) => [c[0]._id, c[1].userID]);
+
+  it('asks the badge, prints, and records the job of the unprepared rows only', async () => {
+    const f = await loaded(() => rxWith(DONE, null));
+    await f.c.reprintStickers();
+    expect(f.deps.confirmUser).toHaveBeenCalledTimes(1);
+    expect(f.print.printMedicationLabels).toHaveBeenCalledTimes(1);
+    expect(marked(f)).toEqual([['b', 'u7']]);
+  });
+
+  it('prepared rows are reprinted without a badge or a job record', async () => {
+    const f = await loaded(() => rxWith(DONE, DONE));
+    await f.c.reprintStickers();
+    expect(f.deps.confirmUser).not.toHaveBeenCalled();
+    expect(f.print.printMedicationLabels).toHaveBeenCalledTimes(1);
+    expect(marked(f)).toEqual([]);
+  });
+
+  it('closing the badge window prints and records nothing', async () => {
+    const f = await loaded(() => rxWith(null, null));
+    f.deps.confirmUser = vi.fn(async () => null);
+    await f.c.reprintStickers();
+    expect(f.print.printMedicationLabels).not.toHaveBeenCalled();
+    expect(marked(f)).toEqual([]);
+  });
+
+  it('a failed print records nothing', async () => {
+    const f = await loaded(() => rxWith(null, null));
+    f.print.printMedicationLabels.mockResolvedValue({ success: false });
+    await f.c.reprintStickers();
+    expect(marked(f)).toEqual([]);
+  });
+
+  it('a row prepared at the cabinet after the scan keeps its own record: no badge for it', async () => {
+    let done: string | null = null;
+    const f = await loaded(() => rxWith(DONE, done));
+    done = DONE;
+    await f.c.reprintStickers();
+    expect(f.deps.confirmUser).not.toHaveBeenCalled();
+    expect(marked(f)).toEqual([]);
+    expect(f.print.printMedicationLabels).toHaveBeenCalledTimes(1);
+  });
+
+  it('ticked rows of another zone print and record too, basket or not', async () => {
+    const f = await loaded(() => rxWith(null, null, {
+      regisdatetime: null,
+      packagemaster: [{ _id: 'a', shelfzone: 'SE-MED' }, { _id: 'b', shelfzone: 'SE-MED' }],
+    }));
+    f.deps.ownZones = () => ['LED-Z3', 'LED-Z4'];
+    f.c.toggle('a');
+    let counted = 0;
+    f.deps.confirmUser = vi.fn(async () => { counted = f.c.stickerCount(true); return badge as any; });
+    await f.c.reprintStickers();
+    expect(f.toast.error).not.toHaveBeenCalled();
+    expect(counted).toBe(1);
+    expect(f.print.printMedicationLabels.mock.calls[0][0].length).toBe(1);
+    expect(marked(f)).toEqual([['a', 'u7']]);
+  });
+});
+
 describe('scanning a paired guide again on a manual zone', () => {
   const badge = { userID: 'u9', userName: 'Pharm', name: 'Pharm' } as any;
   const pairedRx = () => ({

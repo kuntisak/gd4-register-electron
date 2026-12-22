@@ -69,18 +69,14 @@ describe('HeaderComponent computer badge', () => {
     return { fixture, http, badge };
   }
 
-  it('the version badge and the menu item both open the update info dialog', async () => {
+  it('has no version badge (the page footer shows it); the menu item opens the update info dialog', async () => {
     const name = signal('PC-A');
     const { fixture } = await setup(name);
     vi.spyOn(TestBed.inject(UpdateService), 'checkNow').mockResolvedValue(undefined);
     fixture.componentInstance.appVersion = '2.0.0';
     fixture.detectChanges();
-    const badge = fixture.nativeElement.querySelector('button.version-badge') as HTMLButtonElement;
-    expect(badge.textContent!.trim()).toBe('v2.0.0');
+    expect(fixture.nativeElement.querySelector('.version-badge')).toBeNull();
     expect(fixture.componentInstance.showUpdateInfo).toBe(false);
-    badge.click();
-    expect(fixture.componentInstance.showUpdateInfo).toBe(true);
-    fixture.componentInstance.showUpdateInfo = false;
     fixture.componentInstance.checkUpdate();
     expect(fixture.componentInstance.showUpdateInfo).toBe(true);
   });

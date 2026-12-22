@@ -27,7 +27,7 @@ import { RegisterUser } from '../../core/register/register-flow';
             </div>
             <div class="head-text">
               <span class="head-badge">
-                {{ purpose === 'close' ? 'ยืนยันตัวตนก่อนปิดงาน' : 'โซนจัดยาด้วยมือ · SE-MED / CD-MED' }}
+                {{ purpose === 'close' ? 'ยืนยันตัวตนก่อนปิดงาน' : 'บันทึกผู้จัดยา' }}
               </span>
               <h3>{{ purpose === 'close' ? 'ยืนยันผู้ปิดงาน' : 'ยืนยันผู้จัดยา' }}</h3>
             </div>
@@ -53,7 +53,7 @@ import { RegisterUser } from '../../core/register/register-flow';
           </div>
 
           <p class="desc">
-            {{ purpose === 'close' ? 'สแกนบัตรบุคลากรของผู้ปิดงาน ก่อนปิดงาน' : 'สแกนบัตรบุคลากรของผู้จัดยา ก่อนบันทึกตะกร้าและพิมพ์สติ๊กเกอร์' }}
+            {{ purpose === 'close' ? 'สแกนบัตรบุคลากรของผู้ปิดงาน ก่อนปิดงาน' : 'สแกนบัตรบุคลากรของผู้จัดยา ก่อนบันทึกและพิมพ์สติ๊กเกอร์' }}
           </p>
 
           @if (purpose !== 'close' && stickerCount > 0) {

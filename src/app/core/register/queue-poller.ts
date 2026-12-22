@@ -18,10 +18,13 @@ export function queuePriority(rx: any): 0 | 1 | 2 | 3 {
   const prefix = queuePrefix(rx?.qn);
   if (prefix === 'PRE') return 0;
   if (prefix === 'SMC') return 1;
-  const ex = rx?.expressmed;
-  const express = ex !== undefined && ex !== null && ex !== '' && ex !== '0' && ex !== 0 && ex !== false;
-  if (prefix === 'A' || prefix === 'B' || express) return 2;
+  if (prefix === 'A' || prefix === 'B' || isExpressRx(rx)) return 2;
   return 3;
+}
+
+export function isExpressRx(rx: any): boolean {
+  const ex = rx?.expressmed;
+  return ex !== undefined && ex !== null && ex !== '' && ex !== '0' && ex !== 0 && ex !== false;
 }
 
 const genTime = (rx: any): number => {

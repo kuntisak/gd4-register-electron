@@ -1,11 +1,10 @@
 // Login page — light theme
 $primary: #4e6d8c;
 $primary-dark: #3a5570;
+$navy: #1f3358;
 $text-main: #1a1a2e;
 $text-muted: #5c677d;
 $error: #4e6d8c;
-$glass-bg: rgba(255, 255, 255, 0.88);
-$glass-border: rgba(255, 255, 255, 0.6);
 $shadow-xl: 0 20px 48px rgba(78, 109, 140, 0.18), 0 8px 20px rgba(0, 0, 0, 0.1);
 
 .login-page {
@@ -18,13 +17,15 @@ $shadow-xl: 0 20px 48px rgba(78, 109, 140, 0.18), 0 8px 20px rgba(0, 0, 0, 0.1);
   background-size: cover;
   position: relative;
   overflow: hidden;
-  font-family:
-    "Inter",
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
+  // The program's Thai font for everything on this page, controls included.
+  font-family: 'NotoSansThai', sans-serif;
+
+  h1,
+  h2,
+  input,
+  button {
+    font-family: inherit;
+  }
 }
 
 .background-overlay {
@@ -43,25 +44,103 @@ $shadow-xl: 0 20px 48px rgba(78, 109, 140, 0.18), 0 8px 20px rgba(0, 0, 0, 0.1);
   z-index: 1;
 }
 
-.title-container {
-  position: absolute;
-  top: 10px;
-  right: 20px;
-}
-
 .login-card {
   position: relative;
   z-index: 2;
-  width: 100%;
-  max-width: 420px;
-  background: $glass-bg;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid $glass-border;
-  border-radius: 28px;
-  padding: 48px;
+  display: flex;
+  width: min(820px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  border-radius: 22px;
   box-shadow: $shadow-xl;
   animation: fadeInUp 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.brand-side {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 32px;
+  border-radius: 22px 0 0 22px;
+  background: linear-gradient(160deg, $navy 0%, $primary-dark 100%);
+  color: #fff;
+
+  .brand-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 700;
+
+    img {
+      height: 34px;
+      width: auto;
+      padding: 3px;
+      border-radius: 8px;
+      background: #fff;
+    }
+  }
+
+  .scan-call {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+
+    // Dark-on-light artwork: it needs a white plate on the navy side.
+    .hospital-logo {
+      width: 132px;
+      height: auto;
+      margin-bottom: 24px;
+      padding: 12px;
+      border-radius: 24px;
+      background: #fff;
+    }
+
+    strong {
+      font-size: 28px;
+      font-weight: 800;
+    }
+
+    span {
+      font-size: 16px;
+      color: #cbd5e1;
+    }
+  }
+
+  .app-version {
+    min-height: 15px;
+    font-size: 11px;
+    color: #cbd5e1;
+
+    span {
+      margin-left: 4px;
+    }
+  }
+}
+
+.form-side {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 56px 40px 32px;
+  border-radius: 0 22px 22px 0;
+  background: #fff;
+
+  h1 {
+    margin: 0 0 4px;
+    font-size: 32px;
+    font-weight: 800;
+    color: $text-main;
+  }
+
+  > p {
+    margin: 0 0 24px;
+    font-size: 14px;
+    color: $text-muted;
+  }
 
   .settings-link {
     display: block;
@@ -76,11 +155,11 @@ $shadow-xl: 0 20px 48px rgba(78, 109, 140, 0.18), 0 8px 20px rgba(0, 0, 0, 0.1);
 
   .close-app-btn {
     position: absolute;
-    top: 20px;
-    left: 20px;
+    top: 14px;
+    right: 14px;
     width: 36px;
     height: 36px;
-    background: rgba(241, 245, 249, 0.8);
+    background: #f1f5f9;
     border: 1px solid rgba(0, 0, 0, 0.05);
     border-radius: 10px;
     display: flex;
@@ -88,75 +167,17 @@ $shadow-xl: 0 20px 48px rgba(78, 109, 140, 0.18), 0 8px 20px rgba(0, 0, 0, 0.1);
     justify-content: center;
     color: #64748b;
     cursor: pointer;
-    transition: all 0.2s ease;
-    z-index: 10;
-    outline: none;
+    transition: background 0.2s, color 0.2s;
 
     &:hover {
       background: #fef2f2;
       color: #ef4444;
-      border-color: rgba(239, 68, 68, 0.2);
-      transform: scale(1.05);
-    }
-
-    &:active {
-      transform: scale(0.95);
-    }
-  }
-
-  .card-header {
-    text-align: center;
-    margin-bottom: 40px;
-
-    .logo {
-      width: 72px;
-      height: 72px;
-      // background: linear-gradient(135deg, $primary 0%, $primary-dark 100%);
-      //   color: white;
-      border-radius: 20px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin: 0 auto 24px;
-      //   box-shadow: 0 10px 20px rgba($primary, 0.2);
-    }
-
-    h1 {
-      font-size: 28px;
-      font-weight: 800;
-      color: $text-main;
-      margin-bottom: 8px;
-      letter-spacing: -0.5px;
-    }
-
-    p {
-      font-size: 14px;
-      color: $text-muted;
-      line-height: 1.5;
-    }
-  }
-
-  .app-version {
-    position: absolute;
-    bottom: 12px;
-    right: 20px;
-    font-size: 10px;
-    color: $text-muted;
-    opacity: 0.6;
-    font-weight: 500;
-    pointer-events: none;
-    letter-spacing: 0.3px;
-    white-space: nowrap;
-
-    span {
-      margin-left: 4px;
-      opacity: 0.8;
     }
   }
 }
 
 .form-group {
-  margin-bottom: 24px;
+  margin-bottom: 16px;
 
   label {
     display: block;
@@ -182,8 +203,8 @@ $shadow-xl: 0 20px 48px rgba(78, 109, 140, 0.18), 0 8px 20px rgba(0, 0, 0, 0.1);
     input {
       width: 100%;
       height: 52px;
-      background: rgba(241, 245, 249, 0.7);
-      border: 2px solid transparent;
+      background: #f8fafc;
+      border: 2px solid #cbd5e1;
       border-radius: 14px;
       padding: 0 16px 0 46px;
       font-size: 15px;
@@ -219,7 +240,7 @@ $shadow-xl: 0 20px 48px rgba(78, 109, 140, 0.18), 0 8px 20px rgba(0, 0, 0, 0.1);
   font-weight: 700;
   cursor: pointer;
   transition: all 0.3s;
-  margin-top: 12px;
+  margin-top: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -343,10 +364,28 @@ $shadow-xl: 0 20px 48px rgba(78, 109, 140, 0.18), 0 8px 20px rgba(0, 0, 0, 0.1);
   }
 }
 
-@media (max-width: 480px) {
+// Narrow window: brand on top, form below.
+@media (max-width: 720px) {
   .login-card {
-    padding: 32px 24px;
-    margin: 16px;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .brand-side {
+    flex: none;
+    border-radius: 22px 22px 0 0;
+
+    .scan-call .hospital-logo {
+      width: 76px;
+      padding: 8px;
+      margin-bottom: 8px;
+    }
+  }
+
+  .form-side {
+    flex: none;
+    overflow: visible;
+    border-radius: 0 0 22px 22px;
   }
 }
 

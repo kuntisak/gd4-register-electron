@@ -83,9 +83,6 @@
                 <span class="pulse-ring"></span>
                 <span class="status-text">{{ !reader.portName() ? 'COM ไม่ได้ตั้ง' : reader.portName() + (reader.connected() ? '' : ' ✕') }}</span>
             </a>
-
-            <button type="button" class="version-badge" *ngIf="appVersion" (click)="checkUpdate()"
-                title="คลิกเพื่อตรวจสอบอัปเดต">v{{ appVersion }}</button>
         </div>
 
         <!-- User & Submenu -->

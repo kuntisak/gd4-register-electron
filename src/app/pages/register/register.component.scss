@@ -498,9 +498,28 @@
     background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
   }
 
-  &.has-rx.visit-grey {
+  &.has-rx.theme-grey {
     background: #bebebe;
     border-color: #8f8f8f;
+
+    .rx-meta {
+      border-top-color: #8f8f8f;
+    }
+
+    .meta-label {
+      color: #374151;
+    }
+
+    .qn-badge {
+      background: linear-gradient(135deg, #4b5563, #374151);
+      box-shadow: 0 2px 8px rgba(55, 65, 81, 0.3);
+    }
+
+    .visit-bar:not(.express) {
+      background: #4b5563;
+      border-color: #374151;
+      color: #ffffff;
+    }
   }
 
   &.premium {
@@ -520,6 +539,55 @@
       background: rgba(255, 255, 255, 0.78);
       color: #0c4a6e;
     }
+
+    .visit-bar:not(.express) {
+      background: #0369a1;
+      border-color: #075985;
+      color: #ffffff;
+    }
+  }
+}
+
+// PRE / SMC mark and visit type share one row above the queue number, so the card stays low.
+.rx-bars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  .premium-alert {
+    flex: 0 1 auto;
+  }
+
+  .visit-bar {
+    flex: 1 1 220px;
+  }
+
+  span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+// Visit type: coloured by the card's theme (white card here), red for ยาด่วน.
+.visit-bar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #f1f5f9;
+  color: #0f172a;
+  font-size: 1rem;
+  font-weight: 800;
+
+  &.express {
+    background: #dc2626;
+    border-color: #b91c1c;
+    color: #ffffff;
   }
 }
 
@@ -1455,6 +1523,12 @@
 
   .col-pos {
     width: 172px;
+    white-space: nowrap;
+  }
+
+  .col-job {
+    width: 56px;
+    text-align: center;
     white-space: nowrap;
   }
 
