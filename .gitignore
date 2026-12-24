@@ -236,3 +236,6 @@ DB/
 GENORDER/
 RECEIVE/
 test-results/
+
+# PDFs printed in development (can hold patient data)
+dev-prints/

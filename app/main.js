@@ -16,6 +16,7 @@ const child_process_1 = require("child_process");
 const url_1 = require("url");
 const updater_1 = require("./updater");
 const navigation_guard_1 = require("./navigation-guard");
+const dev_print_1 = require("./dev-print");
 const zoom_1 = require("./zoom");
 // Conditionally load pdf-to-printer only on Windows platforms
 let printerModule;
@@ -225,8 +226,13 @@ else {
                 fs.promises.unlink(htmlPath).catch(() => { });
             }
         });
-        /** Sends a PDF file to the printer. */
+        /** Sends a PDF file to the printer (development: saves it in dev-prints instead). */
         const spoolPdf = (pdfPath, deviceName, options) => __awaiter(void 0, void 0, void 0, function* () {
+            if ((0, dev_print_1.printsToPdf)(electron_1.app.isPackaged, process.env)) {
+                const file = yield (0, dev_print_1.saveDevPrint)(pdfPath, path.join(__dirname, '../dev-prints'), options === null || options === void 0 ? void 0 : options.kind);
+                console.log(`[dev-print] saved ${file}`);
+                return;
+            }
             if (process.platform === 'win32') {
                 console.log(`[print-silent] sending ${pdfPath} to ${deviceName || 'default printer'}`);
                 yield withTimeout(printerModule.print(pdfPath, { printer: deviceName || undefined }), 60000, 'sending to the printer');

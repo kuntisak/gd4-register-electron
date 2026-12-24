@@ -5,6 +5,7 @@ import { exec, execFile } from 'child_process';
 import { pathToFileURL } from 'url';
 import { initAutoUpdate } from './updater';
 import { isSameAppOrigin } from './navigation-guard';
+import { printsToPdf, saveDevPrint } from './dev-print';
 import { nextZoomLevel, zoomActionForKey } from './zoom';
 
 // Conditionally load pdf-to-printer only on Windows platforms
@@ -165,7 +166,7 @@ if (!gotTheLock) {
     // One print at a time: the auto guide-sheet queue, sticker printing and "ทดสอบพิมพ์" can overlap.
     let printChain: Promise<unknown> = Promise.resolve();
 
-    type PrintOptions = { width: number; height: number; autoHeight?: boolean };
+    type PrintOptions = { width: number; height: number; autoHeight?: boolean; kind?: string };
     const logTimings = (extra: Record<string, unknown>) => {
       // Timings only (no patient data) so a slow printer can be told apart from slow rendering.
       try {
@@ -225,8 +226,13 @@ if (!gotTheLock) {
       }
     };
 
-    /** Sends a PDF file to the printer. */
+    /** Sends a PDF file to the printer (development: saves it in dev-prints instead). */
     const spoolPdf = async (pdfPath: string, deviceName: string, options: PrintOptions | undefined): Promise<void> => {
+      if (printsToPdf(app.isPackaged, process.env)) {
+        const file = await saveDevPrint(pdfPath, path.join(__dirname, '../dev-prints'), options?.kind);
+        console.log(`[dev-print] saved ${file}`);
+        return;
+      }
       if (process.platform === 'win32') {
         console.log(`[print-silent] sending ${pdfPath} to ${deviceName || 'default printer'}`);
         await withTimeout(printerModule.print(pdfPath, { printer: deviceName || undefined }), 60000, 'sending to the printer');

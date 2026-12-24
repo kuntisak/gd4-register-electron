@@ -20,6 +20,8 @@ npm run build             # main process (tsc) + Angular build into dist/
 npm run electron:build:win  # Windows Setup (NSIS) + Portable exe into release/
 ```
 
+In development nothing is sent to a printer: guide sheets and stickers are saved as PDF files in `dev-prints/` (the newest 50 are kept, git-ignored, may hold patient data). To print on the real printer in development set `GD4_DEV_PRINT=printer` before `npm start`. An installed or portable program always uses the printer.
+
 The packaged files are named `Gd4-Register-Electron Setup <version>.exe` and `Gd4-Register-Electron <version>.exe` (portable). App id `com.gd4.register`, so it installs next to the LED program without colliding.
 
 ## Deploy and auto-update

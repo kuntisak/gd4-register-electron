@@ -4,6 +4,7 @@ import { PrintService } from './print.service';
 import { ElectronService } from './electron/electron.service';
 import { SettingsService } from './settings.service';
 import { ToastService } from './toast.service';
+import { StaffNameService } from './staff-name.service';
 import { DEFAULT_SETTINGS, RegisterSettings } from '../settings/register-settings';
 import { codeImages } from '../print/print-context';
 import { PRINT_CSP } from '../print/template-engine';
@@ -27,6 +28,7 @@ describe('PrintService sanitises every rendered document', () => {
   let invoke: any;
   let toast: { error: any };
   let svc: PrintService;
+  let nameOf: any;
   let stored: RegisterSettings;
   const realQr = codeImages.qr;
 
@@ -34,12 +36,14 @@ describe('PrintService sanitises every rendered document', () => {
     codeImages.qr = async (t: string) => 'data:image/png;base64,QRSTUB-' + encodeURIComponent(t);
     invoke = vi.fn(async () => ({ success: true }));
     toast = { error: vi.fn() };
+    nameOf = vi.fn(async () => 'ชื่อ นามสกุล');
     stored = structuredClone(DEFAULT_SETTINGS);
     TestBed.configureTestingModule({
       providers: [
         { provide: ElectronService, useValue: { isElectron: true, ipcRenderer: { invoke } } },
         { provide: SettingsService, useValue: { settings: signal(stored).asReadonly() } },
         { provide: ToastService, useValue: toast },
+        { provide: StaffNameService, useValue: { nameOf } },
       ],
     });
     svc = TestBed.inject(PrintService);
@@ -72,6 +76,16 @@ describe('PrintService sanitises every rendered document', () => {
     await svc.printGuideSheet(sampleRx());
     assertSafe(sentHtml());
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('the guide shows the name of the confirmer, or the id when the name is not found', async () => {
+    await svc.printGuideSheet(sampleRx());
+    expect(nameOf).toHaveBeenCalledWith('pha000');
+    expect(sentHtml()).toContain('Confirm : ชื่อ นามสกุล');
+    invoke.mockClear();
+    nameOf.mockResolvedValue('');
+    await svc.printGuideSheet(sampleRx());
+    expect(sentHtml()).toContain('Confirm : pha000');
   });
 
   it('printMedicationLabels (saved template) sends sanitised, CSP-wrapped HTML', async () => {

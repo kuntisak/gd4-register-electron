@@ -79,6 +79,14 @@ function mergeTemplate(raw: unknown, d: PrintTemplateSettings): PrintTemplateSet
   };
 }
 
+/**
+ * Guide templates saved before the sheet showed the confirmer's name still hold the old default line with the id.
+ * Only that exact line is changed; {{confirmuserid}} anywhere else is the operator's own choice.
+ */
+function confirmerByName(t: PrintTemplateSettings): PrintTemplateSettings {
+  return { ...t, template: t.template.replace(/(>\s*Confirm\s*:\s*)\{\{\s*confirmuserid\s*\}\}(?=\s*<)/g, '$1{{confirmusername}}') };
+}
+
 export function mergeWithDefaults(raw: unknown): RegisterSettings {
   const r = isObj(raw) ? raw : {};
   const d = DEFAULT_SETTINGS;
@@ -90,6 +98,6 @@ export function mergeWithDefaults(raw: unknown): RegisterSettings {
     pollSeconds: typeof poll === 'number' && Number.isFinite(poll) ? Math.min(600, Math.max(3, poll)) : d.pollSeconds,
     autoReceive: bool(r['autoReceive'], d.autoReceive),
     sticker: mergeTemplate(r['sticker'], d.sticker),
-    guide: mergeTemplate(r['guide'], d.guide),
+    guide: confirmerByName(mergeTemplate(r['guide'], d.guide)),
   };
 }

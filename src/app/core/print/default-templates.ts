@@ -388,7 +388,7 @@ export const DEFAULT_GUIDE_TEMPLATE = `<!DOCTYPE html>
       <span>gen time : {{genTime}}</span>
       <span>print time : {{printTime}}</span>
     </div>
-    <div class="confirm">Confirm : {{confirmuserid}}</div>
+    <div class="confirm">Confirm : {{confirmusername}}</div>
     <div class="page">หน้า {{pageNo}}/{{pageCount}}</div>
     <div class="barcode">{{{barcodeSvg}}}</div>
   </div>

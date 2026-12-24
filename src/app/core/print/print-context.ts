@@ -72,6 +72,8 @@ export interface GuideContext {
   zone: string;
   isExpress: boolean;
   confirmuserid: string;
+  /** Full name of the confirmer; the id when the name is not known. */
+  confirmusername: string;
   genDate: string;
   genTime: string;
   printDate: string;
@@ -210,6 +212,7 @@ export async function buildGuideContext(rx: any, now: Date = new Date()): Promis
     zone: zones.join(', ') || s(rx.firstzone),
     isExpress: !!rx.expressmed && rx.expressmed !== '0',
     confirmuserid: s(rx.confirmuserid),
+    confirmusername: s(rx.confirmusername).trim() || s(rx.confirmuserid),
     genDate: buddhistDate(rx.genorderdatetime),
     genTime: rx.genorderdatetime && dayjs(rx.genorderdatetime).isValid() ? dayjs(rx.genorderdatetime).format('HH:mm:ss') : '',
     printDate: buddhistDate(now),

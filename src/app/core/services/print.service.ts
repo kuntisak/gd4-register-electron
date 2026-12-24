@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { ElectronService } from './electron/electron.service';
 import { SettingsService } from './settings.service';
 import { ToastService } from './toast.service';
+import { StaffNameService } from './staff-name.service';
 import { PrintTemplateSettings } from '../settings/register-settings';
 import { DEFAULT_GUIDE_TEMPLATE, DEFAULT_STICKER_TEMPLATE } from '../print/default-templates';
 import { buildGuideContext, buildStickerContext, buildStickerDocumentContext, stickerLines } from '../print/print-context';
@@ -27,6 +28,7 @@ export class PrintService {
   private electron = inject(ElectronService);
   private settings = inject(SettingsService);
   private toast = inject(ToastService);
+  private staff = inject(StaffNameService);
 
   /** Prints ready-made HTML (sanitised) directly, or opens it in a preview window. */
   async print(html: string, printerName: string = '', preview: boolean = false) {
@@ -45,7 +47,9 @@ export class PrintService {
       return { success: false, error: 'Not in Electron environment' };
     }
     const cfg = this.settings.settings().guide;
-    return this.renderAndPrint('guide', cfg, await buildGuideContext(rx), cfg.printer, preview);
+    // The prescription only carries the id of the confirmer.
+    const confirmusername = rx?.confirmusername || (await this.staff.nameOf(String(rx?.confirmuserid ?? '')));
+    return this.renderAndPrint('guide', cfg, await buildGuideContext({ ...rx, confirmusername }), cfg.printer, preview);
   }
 
   async printMedicationLabel(rx: any, drug: any, printerName: string = '', preview: boolean = false): Promise<PrintResult> {
@@ -78,7 +82,7 @@ export class PrintService {
     if (!t.ok) return t;
     try {
       const ctx: any = kind === 'guide'
-        ? await buildGuideContext(sampleRx())
+        ? await buildGuideContext({ ...sampleRx(), confirmusername: 'ทดสอบ ผู้ยืนยัน' })
         : await this.sampleStickerContext();
       // Sample stickers: one page per label line (a drug can span several), so the preview can page through them.
       const pages = kind === 'sticker' ? Math.max(1, ctx.labels?.length ?? 1) : 1;
@@ -94,6 +98,7 @@ export class PrintService {
     const r = await this.renderTemplatePreview(kind, source, cfg);
     if (!r.ok) return { success: false, error: r.error };
     const options = {
+      kind,
       width: cfg.widthMm / 25.4,
       height: cfg.heightMm === 'auto' ? 0 : cfg.heightMm / 25.4,
       autoHeight: cfg.heightMm === 'auto',
@@ -107,7 +112,7 @@ export class PrintService {
   }
 
   /** The final print document and page options, or the error to report. */
-  private buildDocument(kind: Kind, cfg: PrintTemplateSettings, ctx: object): { ok: true; html: string; options: { width: number; height: number; autoHeight: boolean } } | { ok: false; error: string } {
+  private buildDocument(kind: Kind, cfg: PrintTemplateSettings, ctx: object): { ok: true; html: string; options: { kind: Kind; width: number; height: number; autoHeight: boolean } } | { ok: false; error: string } {
     const r = renderWithFallback(getEffectiveTemplate(cfg, DEFAULTS[kind]), DEFAULTS[kind], ctx);
     if (!r.ok) {
       console.error(`[print] default ${kind} template failed`, r.error);
@@ -121,6 +126,7 @@ export class PrintService {
       ok: true,
       html: wrapDocument(sanitizeHtml(r.html), cfg.widthMm, cfg.heightMm, cfg.offsetXMm),
       options: {
+        kind,
         width: cfg.widthMm / 25.4,
         height: cfg.heightMm === 'auto' ? 0 : cfg.heightMm / 25.4,
         autoHeight: cfg.heightMm === 'auto',

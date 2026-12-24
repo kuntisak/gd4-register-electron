@@ -24,6 +24,13 @@ describe('mergeWithDefaults', () => {
     expect(r.guide).toEqual(DEFAULT_SETTINGS.guide);
   });
 
+  it('a saved guide template with the old Confirm line shows the name; other uses of the id stay', () => {
+    const guide = (template: string) => mergeWithDefaults({ guide: { template } }).guide.template;
+    expect(guide('<div class="confirm">Confirm : {{confirmuserid}}</div>')).toBe('<div class="confirm">Confirm : {{confirmusername}}</div>');
+    const own = '<div>Confirm : {{confirmusername}} ({{confirmuserid}})</div><b>{{confirmuserid}}</b>';
+    expect(guide(own)).toBe(own);
+  });
+
   it('falls back to defaults for wrong types', () => {
     const r = mergeWithDefaults({ pollSeconds: 'x', sticker: { widthMm: -3, template: 42, copies: 0 }, serverUrl: 5 });
     expect(r.pollSeconds).toBe(10);

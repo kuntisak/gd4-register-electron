@@ -133,6 +133,18 @@ const find = (list, q) =>
 const ROUTES = {
   "/device/all": (b) => ok(find(DEVICES, b)),
 
+  // staff name of an id (confirmer on the guide sheet)
+  "/master/login/user/v2": (b) =>
+    String(b.username).toLowerCase() === "pha000"
+      ? ok([
+          {
+            userID: "PHA000",
+            username: "PHA000",
+            fullname: "ทดสอบ ผู้ยืนยัน",
+          },
+        ])
+      : bad("ไม่พบข้อมูลผู้ใช้"),
+
   // queue: the next prescription whose first zone is one of this computer's devices
   "/packagemaster/order/firstzone": (b) => {
     const mine = devicesOf(b.computername).map((d) => d.deviceCode);
