@@ -13,12 +13,13 @@ function fakes(over: Record<string, any> = {}) {
     findBasket: vi.fn(() => of({ status: 200, data: [NEW] })),
     reprintRows: vi.fn(() => of({ status: 200, data: [] })),
     changeBasket: vi.fn(() => of({ status: 200 })),
+    releaseBasket: vi.fn(() => of({ status: 200 })),
     ...over,
   };
   const toast = { success: vi.fn(), error: vi.fn() };
   const history = { add: vi.fn() };
   const deps: BasketChangeDeps = { order, toast, computerName: () => 'PC1', history, userID: () => 'u1' };
-  return { order, toast, history, c: new BasketChangeController(deps) };
+  return { deps, order, toast, history, c: new BasketChangeController(deps) };
 }
 
 describe('BasketChangeController', () => {
@@ -279,5 +280,32 @@ describe('BasketChangeController', () => {
     await fail.c.confirm();
     expect(fail.c.progress).toBeNull();
     expect(fail.c.activeAction).toBeNull();
+  });
+});
+
+/** The server's answer: rows of an older prescription still on basket R9; nothing for other lookups. */
+const oldOn = (over: any = {}) => vi.fn((f: any) => of({ status: 200, data: f.basketid
+  ? [{ _id: 'o1', _id_prescription: 'old', prescriptionno: 'P0', basketid: 'R9', basketno: '9', ...over }] : [] }));
+
+describe('new basket still carried by an older prescription of today', () => {
+  it('yes: released before the change', async () => {
+    const f = fakes({ reprintRows: oldOn() });
+    f.deps.ask = vi.fn(async () => true);
+    await f.c.onScan('rx1');
+    await f.c.onScan('R9');
+    expect(await f.c.confirm()).toBe(true);
+    expect(f.order.releaseBasket.mock.invocationCallOrder[0]).toBeLessThan(f.order.changeBasket.mock.invocationCallOrder[0]);
+    expect(f.history.add.mock.calls.map((x: any) => x[0].action)).toEqual(['release', 'basket']);
+  });
+
+  it('no: nothing is written, back to choosing a basket', async () => {
+    const f = fakes({ reprintRows: oldOn() });
+    f.deps.ask = vi.fn(async () => false);
+    await f.c.onScan('rx1');
+    await f.c.onScan('R9');
+    expect(await f.c.confirm()).toBe(false);
+    expect(f.order.releaseBasket).not.toHaveBeenCalled();
+    expect(f.order.changeBasket).not.toHaveBeenCalled();
+    expect(f.c.step).toBe('scan-basket');
   });
 });

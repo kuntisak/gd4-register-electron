@@ -284,6 +284,25 @@ export class OrderService {
       );
   }
 
+  /** Takes the basket off these rows: basketid/basketno become null and nothing else changes (the job is not closed). */
+  releaseBasket(rows: readonly { _id: string }[]): Observable<any> {
+    // The backend upserts: a missing id would create a junk document.
+    if (!rows.length || rows.some((r) => !r?._id)) {
+      return throwError(() => new Error('cannot release basket: missing package row id'));
+    }
+    return this.http
+      .post(
+        `${this.baseUrl}/packagemaster/updatepackagemaster/update`,
+        rows.map((r) => ({ _id: String(r._id), basketid: null, basketno: null })),
+      )
+      .pipe(
+        map((res: any) => {
+          if (res?.status !== 200) throw new Error(`release basket rejected (status ${res?.status})`);
+          return res;
+        }),
+      );
+  }
+
   /** ปิดงาน: sets medtransfer* on the prescription's rows. Call for nothing else. */
   closeJob(
     rxId: string,

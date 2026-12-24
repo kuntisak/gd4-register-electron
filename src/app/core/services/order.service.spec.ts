@@ -274,6 +274,27 @@ describe('OrderService register calls', () => {
     });
   });
 
+  describe('releaseBasket', () => {
+    const URL = `${BASE}/packagemaster/updatepackagemaster/update`;
+
+    it('clears only basketid/basketno', () => {
+      svc.releaseBasket([{ _id: 'p1', regisdatetime: 'x' } as any]).subscribe();
+      const req = http.expectOne(URL);
+      expect(req.request.body).toEqual([{ _id: 'p1', basketid: null, basketno: null }]);
+      req.flush({ status: 200 });
+    });
+
+    it('errors on status 400, and without any HTTP when a row has no id', () => {
+      let e1: any, e2: any;
+      svc.releaseBasket([{ _id: 'p1' }]).subscribe({ error: (e) => (e1 = e) });
+      http.expectOne(URL).flush({ status: 400 });
+      svc.releaseBasket([{ _id: '' }]).subscribe({ error: (e) => (e2 = e) });
+      http.expectNone(URL);
+      expect(e1).toBeTruthy();
+      expect(e2).toBeTruthy();
+    });
+  });
+
   describe('changeBasket', () => {
     const URL = `${BASE}/packagemaster/updatepackagemaster/update`;
 

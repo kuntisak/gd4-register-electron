@@ -75,8 +75,23 @@ const BASKETS = Array.from({ length: 20 }, (_, i) => ({
 
 // ---- the test prescription: zone 20, first zone LED-X3 ----------------------------------
 let rx;
+// An older prescription of today, dispensed but never closed: it still carries basket 9.
+let oldRows;
 function resetRx() {
   const now = new Date().toISOString();
+  oldRows = [1, 2].map((seq) => ({
+    _id: "0000000000000000000000a" + seq,
+    _id_prescription: "0000000000000000000000b1",
+    prescriptionno: "TEST20-OLD",
+    qn: "T 000",
+    patientname: "ทดสอบ ใบเก่า",
+    seq,
+    basketid: "TESTBASKET09",
+    basketno: "9",
+    regisdatetime: now,
+    medtransferdatetime: null,
+    voiddatetime: null,
+  }));
   rx = JSON.parse(fs.readFileSync(FIXTURE, "utf8")).data[0];
   Object.assign(rx, {
     prescriptionno: "TEST20-0001",
@@ -197,8 +212,9 @@ const ROUTES = {
     ),
 
   // today's rows by filter, and the latest round of a basket (any day)
-  "/packagemaster/order/orderbasket": (b) => ok(find(rx.packagemaster, b)),
-  "/packagemaster/order/basketrfid": (b) => {
+  "/packagemaster/order/orderbasket": (b) =>
+    ok(find([...rx.packagemaster, ...oldRows], b)),
+  "/packagemaster/order/basketrfidv2": (b) => {
     const rows = rx.packagemaster.filter(
       (p) =>
         p.basketid &&
@@ -210,7 +226,7 @@ const ROUTES = {
   // writes: memory only ----------------------------------------------------------------
   "/packagemaster/updatepackagemaster/update": (b) => {
     for (const row of Array.isArray(b) ? b : [b]) {
-      const p = rx.packagemaster.find((x) => x._id === row._id);
+      const p = [...rx.packagemaster, ...oldRows].find((x) => x._id === row._id);
       if (!p) return bad("mock: unknown package row " + row._id);
       for (const [k, v] of Object.entries(row))
         if (k !== "_id") p[k] = stamp(v);

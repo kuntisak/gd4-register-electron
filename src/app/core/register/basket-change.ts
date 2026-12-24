@@ -1,6 +1,7 @@
 import { Observable, firstValueFrom } from 'rxjs';
 import { normalizeScan } from './scan-buffer';
 import type { Basket, ProgressState } from './register-flow';
+import { releaseOldPrescriptions } from './basket-release';
 
 export type BasketChangeStep = 'scan-rx' | 'scan-basket' | 'confirm';
 export type BasketChangeAction = 'load-rx' | 'scan-basket' | 'confirm';
@@ -11,13 +12,17 @@ export interface BasketChangeDeps {
     findBasket(code: string): Observable<any>;
     reprintRows(filter: Record<string, string>): Observable<any>;
     changeBasket(rx: any, basket: Basket): Observable<any>;
+    /** Clears basketid/basketno of an older prescription's rows. */
+    releaseBasket(rows: { _id: string }[]): Observable<any>;
   };
   toast: { success(m: string): void; error(m: string): void };
   computerName(): string;
-  history?: { add(e: { prescriptionNo: string; action: 'basket'; basketNo?: number; userID?: string }): void };
+  history?: { add(e: { prescriptionNo: string; action: 'basket' | 'release'; basketNo?: number; userID?: string }): void };
   userID?(): string | undefined;
   /** The basket was taken: the reader must not give its tag again until the basket is lifted. */
   basketUsed?(rfid: string): void;
+  /** Yes/no question to the operator. Absent = yes. */
+  ask?(message: string): Promise<boolean>;
 }
 
 const errText = (e: any) => e?.message || String(e ?? 'unknown error');
@@ -173,7 +178,7 @@ export class BasketChangeController {
         this.deps.toast.error(`ตะกร้า ${basket.no} เป็นตะกร้าเดิมของใบสั่งยานี้ กรุณาสแกนตะกร้าใบอื่น`);
         return;
       }
-      // Not checked against packagemaster: rows left open on earlier days would block a basket that is really free.
+      // Never refused because of old rows: confirm() releases today's older prescriptions from the basket.
       this.newBasket = basket;
       this.step = 'confirm';
     } catch (e) {
@@ -193,6 +198,14 @@ export class BasketChangeController {
     this.step = 'scan-basket';
   }
 
+  private record(prescriptionNo: string, action: 'basket' | 'release', basketNo: number): void {
+    try {
+      this.deps.history?.add({ prescriptionNo, action, basketNo, userID: this.deps.userID?.() });
+    } catch (err) {
+      console.warn('BasketChange history failed', err);
+    }
+  }
+
   async confirm(): Promise<boolean> {
     if (this.busy || this.step !== 'confirm' || !this.rx || !this.newBasket) return false;
     this.busy = true;
@@ -201,14 +214,20 @@ export class BasketChangeController {
     try {
       const rx = this.rx;
       const basket = this.newBasket;
+      const released = await releaseOldPrescriptions(this.deps, basket, String(rx._id));
+      if (released === null) {
+        // The reader repeats the tag: do not take it again until the basket is lifted.
+        this.deps.basketUsed?.(basket.rfid);
+        this.newBasket = null;
+        this.step = 'scan-basket';
+        this.deps.toast.error(`ยังไม่ได้เปลี่ยน: ตะกร้า ${basket.no} ยังใช้กับใบเก่าอยู่ กรุณาใช้ตะกร้าใบอื่น`);
+        return false;
+      }
+      for (const r of released) this.record(r.prescriptionno, 'release', basket.no);
       await firstValueFrom(this.deps.order.changeBasket(rx, basket));
       this.deps.basketUsed?.(basket.rfid);
       this.deps.toast.success(`ย้ายใบสั่งยา ${rx.prescriptionno ?? rx._id} ไปตะกร้า ${basket.no} แล้ว`);
-      try {
-        this.deps.history?.add({ prescriptionNo: String(rx.prescriptionno ?? rx._id), action: 'basket', basketNo: basket.no, userID: this.deps.userID?.() });
-      } catch (err) {
-        console.warn('BasketChange history failed', err);
-      }
+      this.record(String(rx.prescriptionno ?? rx._id), 'basket', basket.no);
       this.reset();
       return true;
     } catch (e) {

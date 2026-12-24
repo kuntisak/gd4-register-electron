@@ -4,7 +4,7 @@ import { JsondbService } from '../services/jsondb.service';
 export const HISTORY_FILE = 'register-history.json';
 const KEEP_DAYS = 7;
 
-export type HistoryAction = 'guide' | 'pair' | 'sticker' | 'close' | 'basket' | 'guide-fail';
+export type HistoryAction = 'guide' | 'pair' | 'sticker' | 'close' | 'basket' | 'release' | 'guide-fail';
 
 /** One action on this machine. No prescription document, no patient data. */
 export interface HistoryEntry {
@@ -15,7 +15,7 @@ export interface HistoryEntry {
   userID?: string;
 }
 
-const ACTIONS: HistoryAction[] = ['guide', 'pair', 'sticker', 'close', 'basket', 'guide-fail'];
+const ACTIONS: HistoryAction[] = ['guide', 'pair', 'sticker', 'close', 'basket', 'release', 'guide-fail'];
 
 function dayStart(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();

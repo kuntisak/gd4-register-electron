@@ -61,6 +61,7 @@ function fakes(over: Partial<Record<string, any>> = {}) {
     reprintRows: vi.fn(() => of({ status: 200, data: [] })),
     saveRegister: vi.fn(() => { calls.push('save'); return of({ status: 200 }); }),
     closeJob: vi.fn(() => { calls.push('close'); return of({ status: 200 }); }),
+    releaseBasket: vi.fn(() => { calls.push('release'); return of({ status: 200 }); }),
     ...over['order'],
   };
   const print = {
@@ -1610,7 +1611,8 @@ describe('RegisterController progress state', () => {
     expect(seen).toEqual([
       { label: 'กำลังค้นหาตะกร้า...', step: 1, total: 6 },
       { label: 'รอสแกนบัตรผู้จัดยา', step: 2, total: 6 },
-      { label: 'กำลังตรวจสอบใบสั่งยา...', step: 3, total: 6 },
+      { label: 'กำลังตรวจสอบใบสั่งยา...', step: 3, total: 6 }, // this prescription
+      { label: 'กำลังตรวจสอบใบสั่งยา...', step: 3, total: 6 }, // older prescriptions on the basket
       { label: 'กำลังบันทึกตะกร้า...', step: 4, total: 6 },
       { label: 'กำลังตรวจสอบข้อมูล...', step: 5, total: 6 },
       { label: 'กำลังพิมพ์สติ๊กเกอร์...', step: 6, total: 6 },
@@ -1668,5 +1670,75 @@ describe('RegisterController progress state', () => {
     await c.close();
     expect(labels).toEqual(['กำลังโหลดใบถัดไป...', 'กำลังปิดงาน...']);
     expect(c.progress).toBeNull();
+  });
+});
+
+/** The server's answer: rows of an older prescription still on basket R9; nothing for other lookups. */
+const oldOn = (over: any = {}) => vi.fn((f: any) => of({ status: 200, data: f.basketid
+  ? [{ _id: 'o1', _id_prescription: 'old', prescriptionno: 'P0', basketid: 'R9', basketno: '9', ...over }] : [] }));
+
+describe('basket still carried by an older prescription of today', () => {
+  beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => {}));
+  afterEach(() => vi.restoreAllMocks());
+  const start = async (order: any, answer = true) => {
+    const f = fakes({ order });
+    f.deps.ask = vi.fn(async () => answer);
+    f.deps.basketUsed = vi.fn();
+    await f.c.scanGuide('rx1');
+    await f.c.scanBasket('R9');
+    return f;
+  };
+
+  it('yes: the old rows lose the basket first, then this prescription is saved; nothing is closed', async () => {
+    const f = await start({ reprintRows: oldOn() });
+    expect(f.deps.ask).toHaveBeenCalledWith(expect.stringContaining('P0'));
+    expect(f.order.releaseBasket.mock.calls[0][0].map((r: any) => r._id)).toEqual(['o1']);
+    expect(f.calls.indexOf('release')).toBeGreaterThan(-1);
+    expect(f.calls.indexOf('release')).toBeLessThan(f.calls.indexOf('save'));
+    expect(f.order.closeJob).not.toHaveBeenCalled();
+    expect(f.history.add).toHaveBeenCalledWith(expect.objectContaining({ action: 'release', prescriptionNo: 'P0', basketNo: 9 }));
+  });
+
+  it('no: nothing is written and the reader is held until the basket is lifted', async () => {
+    const f = await start({ reprintRows: oldOn() }, false);
+    expect(f.order.releaseBasket).not.toHaveBeenCalled();
+    expect(f.order.saveRegister).not.toHaveBeenCalled();
+    expect(f.deps.basketUsed).toHaveBeenCalledWith('R9');
+    expect(f.c.flow.step).toBe('scan-basket');
+    expect(f.c.flow.basket).toBeNull();
+  });
+
+  it('the reader repeating the tag while the question is open says nothing and asks nothing', async () => {
+    const f = fakes({ order: { reprintRows: oldOn() } });
+    let answer!: (v: boolean) => void;
+    f.deps.ask = vi.fn(() => new Promise<boolean>(r => (answer = r)));
+    await f.c.scanGuide('rx1');
+    const p = f.c.scanBasket('R9');
+    await vi.waitFor(() => expect(f.deps.ask).toHaveBeenCalled());
+    await f.c.onBasketTag('R9');
+    expect(f.toast.error).not.toHaveBeenCalled();
+    answer(true);
+    await p;
+    expect(f.deps.ask).toHaveBeenCalledTimes(1);
+    expect(f.order.saveRegister).toHaveBeenCalledTimes(1);
+  });
+
+  it('an old prescription already closed is released without asking', async () => {
+    const f = await start({ reprintRows: oldOn({ medtransferdatetime: 'x' }) });
+    expect(f.deps.ask).not.toHaveBeenCalled();
+    expect(f.order.releaseBasket).toHaveBeenCalledTimes(1);
+    expect(f.order.saveRegister).toHaveBeenCalledTimes(1);
+  });
+
+  it('release fails: this prescription is not saved', async () => {
+    const f = await start({ reprintRows: oldOn(), releaseBasket: vi.fn(() => throwError(() => new Error('down'))) });
+    expect(f.order.saveRegister).not.toHaveBeenCalled();
+    expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('ปลดตะกร้าจากใบเก่าไม่สำเร็จ'));
+  });
+
+  it("this prescription's own rows are never released", async () => {
+    const f = await start({ reprintRows: vi.fn(() => of({ status: 200, data: [{ _id: 'a', _id_prescription: 'rx1', basketid: 'R9', basketno: '9', regisdatetime: 'x' }] })) });
+    expect(f.order.releaseBasket).not.toHaveBeenCalled();
+    expect(f.order.saveRegister).toHaveBeenCalledTimes(1);
   });
 });

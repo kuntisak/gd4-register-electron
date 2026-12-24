@@ -9,6 +9,7 @@ import { SettingsService } from '../../core/services/settings.service';
 import { BasketChangeController } from '../../core/register/basket-change';
 import { HistoryEntry, HistoryService } from '../../core/register/history';
 import { AuthService } from '../../core/services/auth.service';
+import { inlineConfirm } from '../../shared/utils/inline-confirm';
 import { createScanBuffer } from '../../core/register/scan-buffer';
 
 @Component({
@@ -35,6 +36,7 @@ export class BasketManagementComponent implements OnInit, OnDestroy {
     toast: this.toast,
     computerName: () => this.settings.computerName(),
     basketUsed: rfid => this.reader.holdUntilLifted(rfid),
+    ask: message => inlineConfirm(message),
     history: this.history,
     userID: () => { const id = this.auth.getUser()?.userID; return id ? String(id) : undefined; },
   });
@@ -103,6 +105,8 @@ export class BasketManagementComponent implements OnInit, OnDestroy {
 
   async confirm(): Promise<void> {
     if (await this.c.confirm()) this.clear();
+    // Basket refused: its number must not stay in the field, or the next one is typed after it.
+    else if (!this.c.newBasket) this.basketCode = '';
     this.updateSlowProgress();
     this.focus();
   }

@@ -3,6 +3,7 @@ import { normalizeScan } from './scan-buffer';
 import { RegisterSaveError } from '../services/order.service';
 import type { HistoryEntry } from './history';
 import { isManualZone } from './device-roles';
+import { releaseOldPrescriptions } from './basket-release';
 
 export type FlowStep = 'scan-guide' | 'scan-basket' | 'ready-to-close';
 export type Basket = { rfid: string; no: number };
@@ -75,6 +76,8 @@ export interface RegisterDeps {
     reprintRows(filter: Record<string, string>): Observable<any>;
     saveRegister(rx: any, basket: Basket, user: RegisterUser, zoneInIds?: string[]): Observable<any>;
     closeJob(rxId: string, user: RegisterUser): Observable<any>;
+    /** Clears basketid/basketno of an older prescription's rows. */
+    releaseBasket(rows: { _id: string }[]): Observable<any>;
     /** rx_opd.printdatetime, after a guide sheet printed. */
     markGuidePrinted?(rxId: string, rows?: any[]): Observable<any>;
     restorePrintTime?(row: any): Observable<any>;
@@ -547,6 +550,8 @@ export class RegisterController {
   }
 
   private lastBusyToast = 0;
+  /** The question about an older prescription is open: the reader's repeats need no "please wait". */
+  private asking = false;
 
   /** True when the scanned code is the basket this prescription is already paired with. */
   private isPairedBasket(code: string): boolean {
@@ -559,6 +564,7 @@ export class RegisterController {
   async scanBasket(raw: string): Promise<void> {
     const code = normalizeScan(raw);
     if (!code) return;
+    if (this.asking) return;
     if (this.busy || this.closing) {
       // Do not swallow the scan silently: the server can need several seconds, and a second placing of the
       // basket only makes it look like the first one failed. Told at most once every 4 s (reader repeats).
@@ -612,8 +618,8 @@ export class RegisterController {
         this.deps.toast.error(`ข้อมูลตะกร้า ${code} ไม่ถูกต้อง (ไม่มีเลขตะกร้า)`);
         return;
       }
-      // No "basket in use" lookup here: the server needs 4-16 s for it. pairingBlocked() still
-      // refuses a prescription that is closed or already paired to another basket.
+      // save() releases older prescriptions of today from this basket; pairingBlocked() refuses a
+      // prescription that is closed or already paired to another basket.
       let badged: RegisterUser | undefined;
       if (this.deps.user()?.userID && this.deps.requireBadge?.()) {
         step++;
@@ -685,6 +691,33 @@ export class RegisterController {
     return rows.every(r => r.basketid && String(r.basketid).toLowerCase() === basket.rfid.toLowerCase() && r.regisdatetime);
   }
 
+  /** Older prescriptions of today lose this basket before it is given to rx. False = nothing may be saved (already told). */
+  private async releaseOld(rx: any, basket: Basket, actor: RegisterUser): Promise<boolean> {
+    const ask = async (message: string) => {
+      this.asking = true;
+      try {
+        return (await this.deps.ask?.(message)) ?? true;
+      } finally {
+        this.asking = false;
+      }
+    };
+    try {
+      const released = await releaseOldPrescriptions({ order: this.deps.order, ask }, basket, String(rx._id));
+      if (released === null) {
+        // The reader repeats the tag: do not ask again until the basket is lifted.
+        this.deps.basketUsed?.(basket.rfid);
+        this.deps.toast.error(`ยังไม่ได้จับคู่: ตะกร้า ${basket.no} ยังใช้กับใบเก่าอยู่ กรุณาใช้ตะกร้าใบอื่น`);
+        return false;
+      }
+      for (const r of released) this.record('release', r, basket.no, actor);
+      return true;
+    } catch (e) {
+      console.error('Register release old basket error:', e);
+      this.deps.toast.error(`ปลดตะกร้าจากใบเก่าไม่สำเร็จ ยังไม่ได้บันทึกใบนี้: ${errText(e)}`);
+      return false;
+    }
+  }
+
   /** saveRegister (one automatic retry on step 2), then stickers. */
   private async save(basket: Basket, badged?: RegisterUser, prog?: { step: number; total: number }): Promise<void> {
     const rx = this.flow.rx;
@@ -720,6 +753,11 @@ export class RegisterController {
       this.flow.basket = null;
       this.pendingBasket = null;
       this.deps.toast.error(blocked);
+      return;
+    }
+    if (!(await this.releaseOld(rx, basket, actor))) {
+      // Rows of this prescription may already be written (retry): then the retry stays available.
+      if (!this.pendingBasket) this.flow.basket = null;
       return;
     }
     advance('กำลังบันทึกตะกร้า...');
