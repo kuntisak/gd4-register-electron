@@ -130,9 +130,15 @@ const find = (list, q) =>
     ),
   );
 
+const TEST_USER = { userID: "TEST", username: "TEST", fullname: "ทดสอบ ระบบ" };
+
 const ROUTES = {
   "/device/all": (b) => ok(find(DEVICES, b)),
 
+  // sign-in with test values only: user test / password test, or the badge gd4|TEST
+  "/master/login": (b) =>
+    ok(b.username === "test" && b.password === "test" ? TEST_USER : null),
+  "/master/login/user": (b) => ok(b.username === "TEST" ? TEST_USER : null),
   // staff name of an id (confirmer on the guide sheet)
   "/master/login/user/v2": (b) =>
     String(b.username).toLowerCase() === "pha000"

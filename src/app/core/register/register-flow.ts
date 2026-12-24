@@ -1137,10 +1137,10 @@ export class RegisterController {
       return false;
     }
     if (this.deps.confirmUser) {
-      // Every zone: whoever closes the job is the person who scans the badge.
+      // Every zone: whoever closes the job is the person who scans the badge or signs with username and password.
       this.busy = true;
       this.activeAction = 'close';
-      this.setProgress('รอสแกนบัตรผู้ปิดงาน', 1, 2);
+      this.setProgress('รอยืนยันผู้ปิดงาน', 1, 2);
       let who: RegisterUser | null | undefined;
       try {
         who = await this.deps.confirmUser('close');
@@ -1150,7 +1150,7 @@ export class RegisterController {
         this.clearProgress();
       }
       if (!who?.userID) {
-        this.deps.toast.error('ยกเลิก: ต้องสแกนบัตรผู้ปิดงานก่อนปิดงาน');
+        this.deps.toast.error('ยกเลิก: ต้องยืนยันผู้ปิดงานก่อนปิดงาน');
         return false;
       }
       user = who;

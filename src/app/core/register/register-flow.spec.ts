@@ -383,7 +383,7 @@ describe('RegisterController', () => {
       await f.c.scanGuide('rx1');
       expect(await f.c.close()).toBe(false);
       expect(f.order.closeJob).not.toHaveBeenCalled();
-      expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('สแกนบัตร'));
+      expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('ต้องยืนยันผู้ปิดงาน'));
       expect(f.c.flow.rx?._id).toBe('rx1');
     });
 

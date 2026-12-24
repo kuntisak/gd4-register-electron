@@ -1,10 +1,12 @@
-import { Component, ElementRef, EventEmitter, Input, Output, ViewChild, AfterViewInit, inject } from '@angular/core';
+import { Component, ElementRef, EventEmitter, Input, Output, ViewChild, AfterViewInit, HostListener, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Observable } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
 import { RegisterUser } from '../../core/register/register-flow';
 
 /**
- * Asks who prepared the drugs: scan a staff badge (gd4|...). The answer is used for this action only,
+ * Asks who prepared the drugs or closes the job: scan a staff badge (gd4|...); closing also accepts a typed
+ * username and password (checked by the server, like the login page). The answer is used for this action only,
  * the signed-in session user does not change.
  */
 @Component({
@@ -53,7 +55,7 @@ import { RegisterUser } from '../../core/register/register-flow';
           </div>
 
           <p class="desc">
-            {{ purpose === 'close' ? 'สแกนบัตรบุคลากรของผู้ปิดงาน ก่อนปิดงาน' : 'สแกนบัตรบุคลากรของผู้จัดยา ก่อนบันทึกและพิมพ์สติ๊กเกอร์' }}
+            {{ purpose === 'close' ? 'สแกนบัตรบุคลากรของผู้ปิดงาน หรือกรอกชื่อผู้ใช้และรหัสผ่าน' : 'สแกนบัตรบุคลากรของผู้จัดยา ก่อนบันทึกและพิมพ์สติ๊กเกอร์' }}
           </p>
 
           @if (purpose !== 'close' && stickerCount > 0) {
@@ -86,11 +88,41 @@ import { RegisterUser } from '../../core/register/register-flow';
             </span>
           </div>
 
+          @if (purpose === 'close') {
+            <div class="or" aria-hidden="true"><span>หรือ</span></div>
+            <form class="login" autocomplete="off" (ngSubmit)="submitLogin()" (click)="$event.stopPropagation()">
+              <div>
+                <label class="field-label" for="close-username">ชื่อผู้ใช้</label>
+                <div class="scan-wrap">
+                  <i class="fas fa-user scan-icon" aria-hidden="true"></i>
+                  <input id="close-username" class="scan" name="closeUsername" type="text" autocomplete="off" spellcheck="false"
+                         [(ngModel)]="username" [disabled]="busy"
+                         (keydown.enter)="$event.preventDefault(); usernameEnter()"
+                         (keydown.escape)="!busy && cancelled.emit()">
+                </div>
+              </div>
+              <div>
+                <label class="field-label" for="close-password">รหัสผ่าน</label>
+                <div class="scan-wrap">
+                  <i class="fas fa-lock scan-icon" aria-hidden="true"></i>
+                  <input #pass id="close-password" class="scan" name="closePassword" type="password" autocomplete="off"
+                         [(ngModel)]="password" [disabled]="busy"
+                         (keydown.enter)="$event.preventDefault(); submitLogin()"
+                         (keydown.escape)="!busy && cancelled.emit()">
+                </div>
+              </div>
+              <button type="submit" class="btn-login" [disabled]="busy || !username.trim() || !password">
+                <i class="fas fa-check" aria-hidden="true"></i>
+                <span>ยืนยันปิดงาน</span>
+              </button>
+            </form>
+          }
+
           <div class="feedback" aria-live="polite">
             @if (busy) {
               <div class="status-info">
                 <i class="fas fa-spinner fa-spin" aria-hidden="true"></i>
-                <span>กำลังตรวจสอบข้อมูลบัตรบุคลากร...</span>
+                <span>กำลังตรวจสอบข้อมูลบุคลากร...</span>
               </div>
             } @else if (error) {
               <div class="err" role="alert">
@@ -415,6 +447,61 @@ import { RegisterUser } from '../../core/register/register-flow';
       border-radius: 6px;
     }
 
+    .or {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 16px 0 12px;
+      color: #64748b;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+
+    .or::before,
+    .or::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: #e2e8f0;
+    }
+
+    .login {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .login .scan {
+      padding-right: 14px;
+    }
+
+    .btn-login {
+      grid-column: 1 / -1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 20px;
+      border-radius: 12px;
+      border: 1px solid #047857;
+      background: #047857;
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 1.05rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 140ms ease;
+    }
+
+    .btn-login:hover:not(:disabled) {
+      background: #065f46;
+    }
+
+    .btn-login:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
     .feedback {
       margin-top: 14px;
       min-height: 44px;
@@ -520,14 +607,24 @@ export class BadgeConfirmDialogComponent implements AfterViewInit {
   @Input() stickerCount = 0;
   private auth = inject(AuthService);
   @ViewChild('box') box?: ElementRef<HTMLInputElement>;
+  @ViewChild('pass') passBox?: ElementRef<HTMLInputElement>;
   @Output() confirmed = new EventEmitter<RegisterUser>();
   @Output() cancelled = new EventEmitter<void>();
   code = '';
+  username = '';
+  password = '';
   error = '';
   busy = false;
 
   ngAfterViewInit(): void {
     setTimeout(() => this.box?.nativeElement.focus());
+  }
+
+  /** A scan while no field has the focus (e.g. after a click on the background) still reaches the badge field. */
+  @HostListener('window:keydown', ['$event'])
+  onKey(e: KeyboardEvent): void {
+    if (this.busy || e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (!(e.target instanceof HTMLInputElement)) this.box?.nativeElement.focus();
   }
 
   submit(): void {
@@ -539,23 +636,56 @@ export class BadgeConfirmDialogComponent implements AfterViewInit {
       this.refocus();
       return;
     }
+    this.check(this.auth.loginbarcode(badge), 'ไม่พบบัตรนี้ในระบบ กรุณาสแกนใหม่', () => this.refocus());
+  }
+
+  /** Enter in the username field: a badge scanned there is a badge, otherwise go on to the password. */
+  usernameEnter(): void {
+    if (this.takeBadge(this.username)) return;
+    if (this.username.trim() && this.password) this.submitLogin();
+    else this.passBox?.nativeElement.focus();
+  }
+
+  submitLogin(): void {
+    if (this.busy || this.takeBadge(this.password)) return;
+    const username = this.username.trim();
+    if (!username || !this.password) {
+      this.error = 'กรุณากรอกชื่อผู้ใช้และรหัสผ่าน';
+      return;
+    }
+    const request = this.auth.login(username, this.password);
+    this.password = '';
+    this.check(request, 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', () => setTimeout(() => this.passBox?.nativeElement.focus()));
+  }
+
+  /** A badge scanned into one of the login fields is handled as a badge. */
+  private takeBadge(text: string): boolean {
+    if (this.busy || !text.includes('gd4|')) return false;
+    this.username = '';
+    this.password = '';
+    this.code = text;
+    this.submit();
+    return true;
+  }
+
+  private check(request: Observable<any>, notFound: string, again: () => void): void {
     this.busy = true;
     this.error = '';
-    this.auth.loginbarcode(badge).subscribe({
+    request.subscribe({
       next: (res) => {
         this.busy = false;
         const u = res?.data;
         if (res?.status == 200 && u?.userID) {
-          this.confirmed.emit({ userID: String(u.userID), userName: String(u.userName ?? ''), fullname: String(u.fullname ?? '') });
+          this.confirmed.emit({ userID: String(u.userID), userName: String(u.userName ?? u.username ?? ''), fullname: String(u.fullname ?? '') });
         } else {
-          this.error = 'ไม่พบบัตรนี้ในระบบ กรุณาสแกนใหม่';
-          this.refocus();
+          this.error = notFound;
+          again();
         }
       },
       error: () => {
         this.busy = false;
         this.error = 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาลองใหม่';
-        this.refocus();
+        again();
       },
     });
   }

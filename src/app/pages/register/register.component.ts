@@ -242,11 +242,20 @@ export class RegisterComponent implements OnInit, OnDestroy {
 
   async close(): Promise<void> {
     if (!this.c.canCloseNow()) return;
-    const no = this.c.flow.rx?.prescriptionno ?? this.c.flow.rx?._id;
-    const msg = this.c.flow.canClose()
+    const flow = this.c.flow;
+    const rx = flow.rx;
+    const paired = flow.canClose();
+    const no = rx?.prescriptionno ?? rx?._id;
+    const msg = paired
       ? `ปิดงานใบสั่งยา ${no} ?`
       : `ปิดงานใบสั่งยา ${no} โดยไม่จัดยา ?\nใบนี้จะถูกปิดและไม่ถูกจับคู่ตะกร้า`;
-    if (!window.confirm(msg)) return;
+    // Never window.confirm(): on Windows it can leave the badge / password fields that follow unable to take input.
+    if (!(await inlineConfirm(msg))) return;
+    // The page keeps running behind the question (a basket may have been paired meanwhile).
+    if (flow.rx !== rx || flow.canClose() !== paired) {
+      this.toast.error('ข้อมูลบนจอเปลี่ยนไประหว่างยืนยัน กรุณากด ปิดงาน อีกครั้ง');
+      return;
+    }
     if (await this.c.close()) {
       this.guideCode = '';
       this.basketCode = '';
@@ -330,7 +339,9 @@ export class RegisterComponent implements OnInit, OnDestroy {
       this.basketCode = '';
     }
     if (f.step === 'scan-basket' && !f.basket) this.basketCode = '';
-    if (f.step === 'scan-basket') setTimeout(() => this.basketInput?.nativeElement.focus());
+    // A basket on the reader keeps sending its tag: it must not pull the cursor out of the badge / password fields.
+    if (this.showBadge) { /* keep the focus in the dialog */ }
+    else if (f.step === 'scan-basket') setTimeout(() => this.basketInput?.nativeElement.focus());
     else if (f.step === 'scan-guide') this.focusGuide();
     this.updateElapsed();
   }
