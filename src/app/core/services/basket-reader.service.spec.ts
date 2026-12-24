@@ -152,3 +152,55 @@ describe('BasketReaderService baud search', () => {
     svc.stop();
   });
 });
+
+describe('BasketReaderService used basket', () => {
+  const A = 'E002230C1AC9E03D', B = 'E002230C1AB73F03';
+  let svc: BasketReaderService, got: string[], held: string[];
+  const frame = (t: string) => (svc as any).onData(`#|R|${t}|$`);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    TestBed.configureTestingModule({ providers: [{ provide: ElectronService, useValue: { isElectron: false } }] });
+    svc = TestBed.inject(BasketReaderService);
+    got = []; held = [];
+    svc.rfid$.subscribe(t => got.push(t));
+    svc.heldTag$.subscribe(t => held.push(t));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('a used basket left on the reader is not sent again, however long; lifted and put back it is', () => {
+    frame(A);
+    svc.holdUntilLifted(A.toLowerCase());
+    for (let i = 0; i < 5; i++) { vi.advanceTimersByTime(60_000); frame(A); }
+    expect(got).toEqual([A]);
+    expect(held.length).toBe(5);
+    frame('0');
+    vi.advanceTimersByTime(1500);
+    frame(A);
+    expect(got).toEqual([A, A]);
+  });
+
+  it('one missed read is not a lift', () => {
+    frame(A);
+    svc.holdUntilLifted(A);
+    for (let i = 0; i < 10; i++) { frame('0'); vi.advanceTimersByTime(300); frame(A); vi.advanceTimersByTime(300); }
+    expect(got).toEqual([A]);
+  });
+
+  it('another basket is taken at once, and two baskets read in turn stay used', () => {
+    frame(A);
+    svc.holdUntilLifted(A);
+    frame(B);
+    expect(got).toEqual([A, B]);
+    svc.holdUntilLifted(B);
+    for (let i = 0; i < 10; i++) { vi.advanceTimersByTime(300); frame(i % 2 ? B : A); }
+    expect(got).toEqual([A, B]);
+  });
+
+  it('a basket chosen by typing its number, not on the reader, can be placed later', () => {
+    svc.holdUntilLifted(A);
+    vi.advanceTimersByTime(5000);
+    frame(A);
+    expect(got).toEqual([A]);
+  });
+});

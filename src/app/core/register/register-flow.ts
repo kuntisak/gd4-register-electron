@@ -100,6 +100,8 @@ export interface RegisterDeps {
   nextAfterPrint?(): boolean;
   /** Stickers are printed after pairing (SE-MED only). Absent = yes. Off: the basket is saved and the screen goes back to waiting for work. */
   printStickers?(): boolean;
+  /** The basket was paired: the reader must not give its tag again until the basket is lifted. */
+  basketUsed?(rfid: string): void;
   /** Asks for a badge scan; null = cancelled. */
   confirmUser?(purpose?: 'prepare' | 'close'): Promise<RegisterUser | null>;
   /** Yes/no question to the operator. Absent = yes. */
@@ -336,7 +338,21 @@ export class RegisterController {
   async onBasketTag(tag: string): Promise<void> {
     if (this.flow.step === 'scan-basket') return this.scanBasket(tag);
     if (this.busy || this.closing) return;
+    // The basket of the prescription on screen: left on the reader it must not go to the next prescription.
+    if (this.flow.step === 'ready-to-close' && this.isPairedBasket(tag)) this.deps.basketUsed?.(tag);
     this.deps.toast.error(this.flow.step === 'ready-to-close' ? 'ใบสั่งยานี้จับคู่ตะกร้าแล้ว' : 'ยังไม่มีใบสั่งยา กรุณาสแกนใบนำทางก่อน');
+  }
+
+  /** The prescription already told about a used basket left on the reader (the reader repeats). */
+  private heldToldFor: any = null;
+
+  /** A used basket is still on the reader while this prescription waits for its own: told once. */
+  onHeldTag(): void {
+    const rx = this.flow.rx;
+    if (this.flow.step !== 'scan-basket' || !rx || this.busy || this.closing || this.pendingBasket || this.closedInfo()) return;
+    if (this.heldToldFor === rx) return;
+    this.heldToldFor = rx;
+    this.deps.toast.error('ตะกร้านี้เพิ่งใช้ไปแล้ว กรุณายกตะกร้าออกก่อน แล้ววางตะกร้าของใบนี้');
   }
 
   async onScan(code: string): Promise<void> {
@@ -755,6 +771,7 @@ export class RegisterController {
     this.pendingBasket = null;
     rx.packagemaster.forEach((p: any) => { p.basketid = basket.rfid; p.basketno = basket.no; });
     this.flow.markPaired();
+    this.deps.basketUsed?.(basket.rfid);
     this.selectAll();
     this.lastPaired = {
       prescriptionNo: String(rx.prescriptionno ?? rx._id),

@@ -3,8 +3,8 @@
  * Type R carries an RFID tag code in the first field. Other types (U buttons, T transfers) belong to the LED program.
  */
 export interface FrameResult {
-  /** RFID codes found, in order. */
-  codes: string[];
+  /** What the reader reported, in order: an RFID code, or null for "no basket on the reader". */
+  codes: (string | null)[];
   /** Text not consumed yet (an unfinished frame); fed back with the next chunk. */
   rest: string;
 }
@@ -18,7 +18,7 @@ export function normalizeTag(code: string): string {
 }
 
 export function extractFrames(pending: string): FrameResult {
-  const codes: string[] = [];
+  const codes: (string | null)[] = [];
   let buf = pending;
   for (;;) {
     const start = buf.indexOf('#');
@@ -29,7 +29,7 @@ export function extractFrames(pending: string): FrameResult {
     if (parts.length >= 3 && parts[1] === 'R') {
       const tag = normalizeTag(parts[2].replace(/\$$/, ''));
       // The reader repeats "#|R|0|$" while no basket is on it: that is "no tag", not a tag.
-      if (tag && tag !== '0') codes.push(tag);
+      if (tag) codes.push(tag === '0' ? null : tag);
     }
     buf = buf.slice(end + 1);
   }

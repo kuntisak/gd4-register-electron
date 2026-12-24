@@ -19,6 +19,8 @@ export const READER_BAUD_AUTO = 0;
 const PROBE_MS = 3000;
 const FRAME_RE = /#\|[A-Za-z]\|[^#$]*\$/;
 const RETRY_MS = 10_000;
+/** A used basket counts as lifted once the reader has not seen it for this long (one missed read is not a lift). */
+const LIFTED_MS = 1000;
 
 /**
  * Basket reader on a COM port, the same device and frames as the LED program ("#|R|<tag>|...$").
@@ -28,6 +30,12 @@ const RETRY_MS = 10_000;
 export class BasketReaderService {
   private electron = inject(ElectronService);
   readonly rfid$ = new Subject<string>();
+  /** A used basket that was not lifted yet: its tag is not sent to rfid$. */
+  readonly heldTag$ = new Subject<string>();
+  /** Used tags (upper case) -> when the reader stopped seeing them; null while still on the reader. */
+  private held = new Map<string, number | null>();
+  /** The last thing the reader reported: a tag, or null for no basket. */
+  private onReader: string | null = null;
   readonly connected = signal(false);
   readonly lastError = signal('');
   readonly portName = signal('');
@@ -270,10 +278,35 @@ export class BasketReaderService {
     }, RETRY_MS);
   }
 
+  /** This basket is now used: ignore its tag until it has been lifted off the reader. */
+  holdUntilLifted(rfid: string): void {
+    const key = rfid.trim().toUpperCase();
+    if (key) this.held.set(key, this.onReader === key ? null : Date.now());
+  }
+
+  private onCode(code: string | null): void {
+    const key = code?.toUpperCase() ?? null;
+    const now = Date.now();
+    this.onReader = key;
+    // Silence proves nothing; only a report without the tag (no basket, or another one) starts its absence.
+    for (const [tag, since] of this.held) if (tag !== key && since === null) this.held.set(tag, now);
+    if (code === null || key === null) return;
+    const since = this.held.get(key);
+    if (since !== undefined) {
+      if (since === null || now - since < LIFTED_MS) {
+        this.held.set(key, null);
+        this.heldTag$.next(code);
+        return;
+      }
+      this.held.delete(key);
+    }
+    this.rfid$.next(code);
+  }
+
   private onData(chunk: any): void {
     const text = typeof chunk === 'string' ? chunk : String.fromCharCode(...(chunk as Uint8Array));
     const r = extractFrames(this.pending + text);
     this.pending = r.rest;
-    for (const code of r.codes) this.rfid$.next(code);
+    for (const code of r.codes) this.onCode(code);
   }
 }

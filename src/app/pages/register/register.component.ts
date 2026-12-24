@@ -65,6 +65,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
     requireBadge: () => this.requireBadge,
     ownZones: () => this.ownZones,
     nextAfterPrint: () => true,
+    basketUsed: rfid => this.reader.holdUntilLifted(rfid),
     printStickers: () => this.requireBadge,
     confirmUser: purpose => this.askBadge(purpose),
     ask: message => inlineConfirm(message),
@@ -202,6 +203,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
     this.queue.start();
     // The basket reader (COM port, same as the LED program) sends the tag of the basket put on it.
     this.readerSub = this.reader.rfid$.subscribe(tag => void this.afterScan(this.c.onBasketTag(tag)));
+    this.readerSub.add(this.reader.heldTag$.subscribe(() => this.c.onHeldTag()));
     this.reader.start();
     this.updates.setBusyCheck(this.busyCheck);
     this.tick = setInterval(() => this.updateElapsed(), 1000);

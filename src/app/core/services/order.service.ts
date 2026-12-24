@@ -332,15 +332,6 @@ export class OrderService {
     return this.http.post(`${this.baseUrl}/packagemaster/order/filter`, { prescriptionno, startdate: '2000-01-01T00:00:00' });
   }
 
-  /**
-   * Every row that ever carried this basket (also from earlier days). Slow on the server (4-16 s), so it is
-   * only used where the answer matters: choosing the new basket in basket management.
-   * A basket never used answers ["ไม่พบข้อมูล"] (a string, not a row).
-   */
-  basketRows(rfid: string): Observable<any> {
-    return this.http.post(`${this.baseUrl}/packagemaster/order/basketrfidv2`, { rfid });
-  }
-
   /** Today's rows matching the filter keys, e.g. { prescriptionno } or { basketid }. */
   reprintRows(filter: Record<string, string>): Observable<any> {
     return this.http.post(`${this.baseUrl}/packagemaster/order/orderbasket`, {

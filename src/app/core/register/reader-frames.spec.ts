@@ -23,8 +23,8 @@ describe('basket reader frames', () => {
     expect(normalizeTag(' 12 ')).toBe('12');
   });
 
-  it('real reader output: the idle "0" frames are ignored, tags come through', () => {
+  it('real reader output: the idle "0" frames mean no basket, tags come through', () => {
     const r = extractFrames('#|R|0|$#|R|E002230C1AC9E03D|$#|R|0|$#|R|e002230e1ac9e03d|$');
-    expect(r.codes).toEqual(['E002230C1AC9E03D', 'E002230E1AC9E03D']);
+    expect(r.codes).toEqual([null, 'E002230C1AC9E03D', null, 'E002230E1AC9E03D']);
   });
 });

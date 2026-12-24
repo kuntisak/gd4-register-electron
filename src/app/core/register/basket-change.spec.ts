@@ -144,28 +144,30 @@ describe('BasketChangeController', () => {
     expect(((f.order.changeBasket as any).mock.calls[0][0].packagemaster as any[]).map(p => p._id)).toEqual(['a', 'b', 'se1']);
   });
 
-  it('a basket still held by another open prescription is refused; a free or closed-out one is accepted', async () => {
+  it('a basket still held by an open prescription (e.g. from an earlier day) is accepted without looking it up', async () => {
     const held = { _id: 'x1', _id_prescription: 'other', prescriptionno: 'P7', basketid: 'R9' };
-    let f = fakes({ basketRows: vi.fn(() => of({ status: 200, data: [held] })) });
+    const basketRows = vi.fn(() => of({ status: 200, data: [held] }));
+    const f = fakes({ basketRows });
     await f.c.onScan('rx1');
     await f.c.onScan('R9');
-    expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('ไม่ว่าง'));
-    expect(f.c.step).toBe('scan-basket');
-
-    f = fakes({ basketRows: vi.fn(() => of({ status: 200, data: [{ ...held, medtransferdatetime: '2026-12-15' }] })) });
-    await f.c.onScan('rx1');
-    await f.c.onScan('R9');
+    expect(basketRows).not.toHaveBeenCalled();
+    expect(f.toast.error).not.toHaveBeenCalled();
     expect(f.c.step).toBe('confirm');
+  });
 
-    f = fakes({ basketRows: vi.fn(() => of({ status: 200, data: ['ไม่พบข้อมูล'] })) });
+  it('the new basket is reported as used only after the change is saved; a used one left there is told once', async () => {
+    const f = fakes();
+    const used = vi.fn();
+    (f.c as any).deps.basketUsed = used;
     await f.c.onScan('rx1');
-    await f.c.onScan('R9');
-    expect(f.c.step).toBe('confirm');
-
-    f = fakes({ basketRows: vi.fn(() => throwError(() => new Error('timeout'))) });
-    await f.c.onScan('rx1');
-    await f.c.onScan('R9');
+    f.c.onHeldTag();
+    f.c.onHeldTag();
+    expect(f.toast.error).toHaveBeenCalledTimes(1);
     expect(f.c.step).toBe('scan-basket');
+    await f.c.onBasketTag('R9');
+    expect(used).not.toHaveBeenCalled();
+    await f.c.confirm();
+    expect(used).toHaveBeenCalledWith('R9');
   });
 
   it('basket not found -> error, nothing written, stays on basket step', async () => {

@@ -11,13 +11,13 @@ export interface BasketChangeDeps {
     findBasket(code: string): Observable<any>;
     reprintRows(filter: Record<string, string>): Observable<any>;
     changeBasket(rx: any, basket: Basket): Observable<any>;
-    /** Rows that carried this basket; when absent the basket is not checked for being free. */
-    basketRows?(rfid: string): Observable<any>;
   };
   toast: { success(m: string): void; error(m: string): void };
   computerName(): string;
   history?: { add(e: { prescriptionNo: string; action: 'basket'; basketNo?: number; userID?: string }): void };
   userID?(): string | undefined;
+  /** The basket was taken: the reader must not give its tag again until the basket is lifted. */
+  basketUsed?(rfid: string): void;
 }
 
 const errText = (e: any) => e?.message || String(e ?? 'unknown error');
@@ -75,6 +75,16 @@ export class BasketChangeController {
     this.deps.toast.error(this.step === 'confirm' ? 'เลือกตะกร้าใหม่แล้ว กรุณากดยืนยัน หรือยกเลิก' : 'กรุณาสแกนใบสั่งยาก่อนสแกนตะกร้าใหม่');
   }
 
+  /** The prescription already told about a used basket left on the reader (the reader repeats). */
+  private heldToldFor: any = null;
+
+  /** A used basket is still on the reader while a new one is awaited: told once per prescription. */
+  onHeldTag(): void {
+    if (this.step !== 'scan-basket' || this.busy || this.heldToldFor === this.rx) return;
+    this.heldToldFor = this.rx;
+    this.deps.toast.error('ตะกร้านี้เพิ่งใช้ไปแล้ว กรุณายกตะกร้าออกก่อน แล้ววางตะกร้าของใบนี้');
+  }
+
   async onScan(raw: string): Promise<void> {
     if (this.step === 'scan-rx') return this.loadPrescription(raw);
     if (this.step === 'scan-basket') return this.scanBasket(raw);
@@ -96,7 +106,7 @@ export class BasketChangeController {
       // The basket belongs to the whole prescription: also take the rows of the other zones (an LED computer
       // only receives its own zone's rows), so the change reaches every row.
       rx = await this.withAllRows(rx);
-      // Any prescription may change basket (open, closed, not paired yet): the only rule is a free new basket.
+      // Any prescription may change basket (open, closed, not paired yet).
       this.rx = rx;
       this.newBasket = null;
       this.step = 'scan-basket';
@@ -163,27 +173,7 @@ export class BasketChangeController {
         this.deps.toast.error(`ตะกร้า ${basket.no} เป็นตะกร้าเดิมของใบสั่งยานี้ กรุณาสแกนตะกร้าใบอื่น`);
         return;
       }
-      if (this.deps.order.basketRows) {
-        this.setProgress('กำลังตรวจสอบว่าตะกร้าว่าง...');
-        let used: any;
-        try {
-          used = await firstValueFrom(this.deps.order.basketRows(basket.rfid));
-        } catch {
-          used = null;
-        }
-        if (used?.status !== 200 || !Array.isArray(used.data)) {
-          this.deps.toast.error('ตรวจสอบตะกร้าไม่สำเร็จ กรุณาสแกนตะกร้าอีกครั้ง');
-          return;
-        }
-        const mine = new Set(this.rows().map(p => String(p?._id)));
-        const other = used.data.find((r: any) =>
-          r && typeof r === 'object' && r._id_prescription && String(r._id_prescription) !== String(this.rx?._id) &&
-          !mine.has(String(r._id)) && !r.medtransferdatetime);
-        if (other) {
-          this.deps.toast.error(`ตะกร้า ${basket.no} ไม่ว่าง ถูกจับคู่กับใบสั่งยา ${other.prescriptionno ?? other._id_prescription} อยู่`);
-          return;
-        }
-      }
+      // Not checked against packagemaster: rows left open on earlier days would block a basket that is really free.
       this.newBasket = basket;
       this.step = 'confirm';
     } catch (e) {
@@ -212,6 +202,7 @@ export class BasketChangeController {
       const rx = this.rx;
       const basket = this.newBasket;
       await firstValueFrom(this.deps.order.changeBasket(rx, basket));
+      this.deps.basketUsed?.(basket.rfid);
       this.deps.toast.success(`ย้ายใบสั่งยา ${rx.prescriptionno ?? rx._id} ไปตะกร้า ${basket.no} แล้ว`);
       try {
         this.deps.history?.add({ prescriptionNo: String(rx.prescriptionno ?? rx._id), action: 'basket', basketNo: basket.no, userID: this.deps.userID?.() });

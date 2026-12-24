@@ -34,6 +34,7 @@ export class BasketManagementComponent implements OnInit, OnDestroy {
     order: this.order,
     toast: this.toast,
     computerName: () => this.settings.computerName(),
+    basketUsed: rfid => this.reader.holdUntilLifted(rfid),
     history: this.history,
     userID: () => { const id = this.auth.getUser()?.userID; return id ? String(id) : undefined; },
   });
@@ -48,6 +49,7 @@ export class BasketManagementComponent implements OnInit, OnDestroy {
     void this.history.ready();
     // Basket reader (COM port): the tag of the basket put on it is the new basket.
     this.readerSub = this.reader.rfid$.subscribe(tag => void this.after(this.c.onBasketTag(tag)));
+    this.readerSub.add(this.reader.heldTag$.subscribe(() => this.c.onHeldTag()));
     this.tick = setInterval(() => this.updateSlowProgress(), 1000);
     this.focus();
   }

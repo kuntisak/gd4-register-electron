@@ -1542,6 +1542,36 @@ describe('basket reader tag', () => {
     expect(f.order.saveRegister).toHaveBeenCalledTimes(1);
   });
 
+  it('a paired basket is reported as used, a failed save is not', async () => {
+    const f = fakes();
+    const used = vi.fn();
+    (f.c as any).deps.basketUsed = used;
+    await f.c.scanGuide('rx1');
+    await f.c.onBasketTag('R9');
+    expect(used).toHaveBeenCalledWith('R9');
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const bad = fakes({ order: { saveRegister: vi.fn(() => throwError(() => new Error('x'))) } });
+    const none = vi.fn();
+    (bad.c as any).deps.basketUsed = none;
+    await bad.c.scanGuide('rx1');
+    await bad.c.onBasketTag('R9');
+    expect(none).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it('a used basket left on the reader is told once per prescription and saves nothing', async () => {
+    const f = fakes();
+    f.c.onHeldTag();
+    expect(f.toast.error).not.toHaveBeenCalled();
+    await f.c.scanGuide('rx1');
+    f.c.onHeldTag();
+    f.c.onHeldTag();
+    expect(f.toast.error).toHaveBeenCalledTimes(1);
+    expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('ยกตะกร้าออกก่อน'));
+    expect(f.order.saveRegister).not.toHaveBeenCalled();
+  });
+
   it('a tag with no prescription loaded only says so', async () => {
     const f = fakes();
     await f.c.onBasketTag('R9');

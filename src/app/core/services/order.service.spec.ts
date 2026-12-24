@@ -315,7 +315,7 @@ describe('OrderService register calls', () => {
       ],
       ['empty basket.rfid', RX, { rfid: '', no: 7 }],
     ];
-    it('a closed job can change basket too (the only rule is a free basket)', () => {
+    it('a closed job can change basket too', () => {
       svc
         .changeBasket({ ...RX, medtransferdatetime: '2026-12-15', packagemaster: [{ _id: 'p1', medtransferdatetime: '2026-12-15' }] }, BASKET)
         .subscribe();
