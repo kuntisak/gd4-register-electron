@@ -20,6 +20,7 @@ import { RegisterUser } from '../../core/register/register-flow';
 import { createScanBuffer } from '../../core/register/scan-buffer';
 import { BasketReaderService } from '../../core/services/basket-reader.service';
 import { Subscription } from 'rxjs';
+import { IdleTimer } from '../../core/register/idle-timer';
 import { inlineConfirm } from '../../shared/utils/inline-confirm';
 
 @Component({
@@ -206,7 +207,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
     this.readerSub.add(this.reader.heldTag$.subscribe(() => this.c.onHeldTag()));
     this.reader.start();
     this.updates.setBusyCheck(this.busyCheck);
-    this.tick = setInterval(() => this.updateElapsed(), 1000);
+    this.tick = setInterval(() => { this.updateElapsed(); this.resumeAutoWhenIdle(); }, 1000);
     if (this.electron.isElectron) {
       this.electron.ipcRenderer.invoke('app:get-version').then(v => (this.version = v)).catch(() => {});
     }
@@ -289,6 +290,22 @@ export class RegisterComponent implements OnInit, OnDestroy {
 
   toggleAuto(): void {
     this.queue.setAuto(!this.queue.autoOn());
+  }
+
+  private autoOff = new IdleTimer();
+
+  /**
+   * Auto left off while nothing is being worked on: switched on again after 1 minute, so orders are not missed.
+   * A computer set to Manual in the settings stays manual.
+   */
+  private resumeAutoWhenIdle(): void {
+    const c = this.c;
+    const waiting = !this.queue.autoOn() && this.settings.settings().autoReceive
+      && !c.flow.rx && !c.busy && !c.closing && !c.pendingReprint
+      && !this.showBadge && !this.showChoose && !this.showHistory;
+    if (!this.autoOff.check(waiting)) return;
+    this.queue.resumeAuto();
+    this.toast.success('เปิดรับ Auto ให้อัตโนมัติ (ปิดไว้เกิน 1 นาที)');
   }
 
   /** Left-table rows that have a matching pack in this zone's packagemaster. */

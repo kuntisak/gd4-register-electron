@@ -1,6 +1,7 @@
 import { of, throwError, Observable, Subject } from 'rxjs';
 import { RegisterFlow, RegisterController, RegisterDeps } from './register-flow';
 import { RegisterSaveError } from '../services/order.service';
+import { buildStickerContext } from '../print/print-context';
 
 const RX = {
   _id: 'rx1',
@@ -1740,5 +1741,37 @@ describe('basket still carried by an older prescription of today', () => {
     const f = await start({ reprintRows: vi.fn(() => of({ status: 200, data: [{ _id: 'a', _id_prescription: 'rx1', basketid: 'R9', basketno: '9', regisdatetime: 'x' }] })) });
     expect(f.order.releaseBasket).not.toHaveBeenCalled();
     expect(f.order.saveRegister).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('reprint of a drug split into several packs', () => {
+  const split = (drugQty?: number) => fakes({ order: { scanGuideSheet: vi.fn(() => of({ status: 200, data: [{
+    _id: 'rx1', prescriptionno: 'P1',
+    drugs: [{ _id: 'd1', itemkeyid: 'k1', seq: 1, orderitemcode: 'MET', orderqty: drugQty }, { _id: 'd2', itemkeyid: 'k2', seq: 2, orderitemcode: 'PAR', orderqty: 10 }],
+    packagemaster: [
+      { _id: 'a', itemkeyid: 'k1', seq: 1, orderitemcode: 'MET^300', orderqty: 300, jobdatetime: 'x' },
+      { _id: 'b', itemkeyid: 'k1', seq: 1, orderitemcode: 'MET^200', orderqty: 200, jobdatetime: 'x' },
+      { _id: 'c', itemkeyid: 'k2', seq: 2, orderitemcode: 'PAR', orderqty: 10, jobdatetime: 'x' },
+    ],
+  }] })) } });
+  const printed = async (f: ReturnType<typeof split>, ...ids: string[]) => {
+    await f.c.scanGuide('rx1');
+    f.c.selectNone();
+    ids.forEach(id => f.c.toggle(id));
+    await f.c.reprintStickers();
+    const labels = f.print.printMedicationLabels.mock.calls[0][0];
+    return Promise.all(labels.map(async (l: any) => (await buildStickerContext(l.rx, l.drug, l.drug)).qty));
+  };
+
+  it.each([[['a']], [['b']], [['a', 'b']]])('ticked %j: one sticker with the quantity of rx_opd', async ids => {
+    expect(await printed(split(500), ...ids)).toEqual(['500']);
+  });
+
+  it('one pack together with another drug: each has its rx_opd quantity', async () => {
+    expect(await printed(split(500), 'b', 'c')).toEqual(['500', '10']);
+  });
+
+  it('rx_opd without a quantity: the ticked packs are used', async () => {
+    expect(await printed(split(undefined), 'a')).toEqual(['300']);
   });
 });

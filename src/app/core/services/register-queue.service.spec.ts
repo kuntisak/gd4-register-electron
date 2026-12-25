@@ -203,6 +203,17 @@ describe('RegisterQueueService', () => {
       expect(printedIds()).toEqual(['rx1', 'ex1']);
     });
 
+    it('auto switched back on by the program still waits for the sheet without a basket', async () => {
+      make();
+      await poll2();
+      waiting = [a, urgent];
+      svc.setAuto(false);
+      svc.resumeAuto();
+      await poll2();
+      expect(svc.autoOn()).toBe(true);
+      expect(printedIds()).toEqual(['rx1']);
+    });
+
     it('a sheet printed on an earlier day does not block today', async () => {
       files[PRINTLOG_FILE] = { '2026-12-21': { guides: ['rx1'], stickers: 0, paired: 0 } };
       vi.setSystemTime(new Date(2026, 11, 22, 9, 0, 0));

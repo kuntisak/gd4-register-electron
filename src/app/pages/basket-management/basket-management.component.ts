@@ -1,4 +1,5 @@
 import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
+import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { BasketReaderService } from '../../core/services/basket-reader.service';
 import { DatePipe } from '@angular/common';
@@ -9,6 +10,7 @@ import { SettingsService } from '../../core/services/settings.service';
 import { BasketChangeController } from '../../core/register/basket-change';
 import { HistoryEntry, HistoryService } from '../../core/register/history';
 import { AuthService } from '../../core/services/auth.service';
+import { IdleTimer } from '../../core/register/idle-timer';
 import { inlineConfirm } from '../../shared/utils/inline-confirm';
 import { createScanBuffer } from '../../core/register/scan-buffer';
 
@@ -27,6 +29,7 @@ export class BasketManagementComponent implements OnInit, OnDestroy {
   private settings = inject(SettingsService);
   private history = inject(HistoryService);
   private auth = inject(AuthService);
+  private router = inject(Router);
 
   @ViewChild('rxInput') rxInput?: ElementRef<HTMLInputElement>;
   @ViewChild('basketInput') basketInput?: ElementRef<HTMLInputElement>;
@@ -52,13 +55,36 @@ export class BasketManagementComponent implements OnInit, OnDestroy {
     // Basket reader (COM port): the tag of the basket put on it is the new basket.
     this.readerSub = this.reader.rfid$.subscribe(tag => void this.after(this.c.onBasketTag(tag)));
     this.readerSub.add(this.reader.heldTag$.subscribe(() => this.c.onHeldTag()));
-    this.tick = setInterval(() => this.updateSlowProgress(), 1000);
+    this.tick = setInterval(() => { this.updateSlowProgress(); this.leaveWhenIdle(); }, 1000);
     this.focus();
   }
 
   ngOnDestroy(): void {
     this.readerSub?.unsubscribe();
     if (this.tick) clearInterval(this.tick);
+  }
+
+  private idle = new IdleTimer();
+  private lastState = '';
+
+  /** Clicking; keys are counted in onKey (Angular keeps one handler per event of a component). */
+  @HostListener('window:pointerdown')
+  onActivity(): void {
+    this.idle.restart();
+  }
+
+  /**
+   * Nobody used this page for 1 minute: back to the Register page, which receives orders. An unconfirmed change is
+   * dropped (nothing was written). Reader tags count only when they move the work on: a basket left on the reader
+   * repeats its tag for ever.
+   */
+  private leaveWhenIdle(): void {
+    const state = `${this.c.step}|${this.c.rx?._id ?? ''}|${this.c.newBasket?.rfid ?? ''}`;
+    if (state !== this.lastState) {
+      this.lastState = state;
+      this.idle.restart();
+    }
+    if (this.idle.check(!this.c.busy)) void this.router.navigateByUrl('/register');
   }
 
   private updateSlowProgress(): void {
@@ -90,6 +116,7 @@ export class BasketManagementComponent implements OnInit, OnDestroy {
   /** Scanner input anywhere on the page (not inside a text field). */
   @HostListener('window:keydown', ['$event'])
   onKey(e: KeyboardEvent): void {
+    this.idle.restart();
     const t = e.target as HTMLElement | null;
     const targetIsInput = !!t && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t.isContentEditable);
     if (this.scanner.handleKey({ key: e.key, targetIsInput }, Date.now())) e.preventDefault();
@@ -104,9 +131,14 @@ export class BasketManagementComponent implements OnInit, OnDestroy {
   }
 
   async confirm(): Promise<void> {
-    if (await this.c.confirm()) this.clear();
+    if (await this.c.confirm()) {
+      // Done: back to the page that receives orders.
+      this.clear();
+      void this.router.navigateByUrl('/register');
+      return;
+    }
     // Basket refused: its number must not stay in the field, or the next one is typed after it.
-    else if (!this.c.newBasket) this.basketCode = '';
+    if (!this.c.newBasket) this.basketCode = '';
     this.updateSlowProgress();
     this.focus();
   }

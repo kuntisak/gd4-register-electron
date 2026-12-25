@@ -231,13 +231,13 @@ export class RegisterController {
 
   /**
    * Sticker labels follow the prescription (rx_opd drugs), not the pack split: package rows that belong to the
-   * same drug (e.g. 300 + 200 of one METFORMIN) give ONE label with the prescribed quantity.
+   * same drug (e.g. 300 + 200 of one METFORMIN) give ONE label with the prescribed quantity, also when only some
+   * of the packs were ticked: a sticker always tells what the prescription says (500), never one pack (300).
    */
   private stickerLabels(rx: any, pick: any[], anyZone = false): { rx: any; drug: any }[] {
     if (!anyZone) pick = this.ownRows(pick);
     const drugs = this.leftRows();
-    if (!drugs.length || pick.length < 2) return pick.map(drug => ({ rx, drug }));
-    const all = anyZone ? this.rows() : this.ownRows();
+    if (!drugs.length) return pick.map(drug => ({ rx, drug }));
     const out: { rx: any; drug: any }[] = [];
     const groups = new Map<number, any[]>();
     for (const row of pick) {
@@ -248,13 +248,12 @@ export class RegisterController {
       else { groups.set(idx, [row]); out.push({ rx, drug: row }); }
     }
     for (const [idx, g] of groups) {
-      if (g.length < 2) continue;
-      const entry = out.find(o => o.drug === g[0])!;
-      const complete = g.length === all.filter(p => matchDrugIndex(p, drugs) === idx).length;
       const prescribed = Number(drugs[idx]?.orderqty);
-      const qty = complete && Number.isFinite(prescribed) && prescribed > 0
+      const qty = Number.isFinite(prescribed) && prescribed > 0
         ? prescribed
         : g.reduce((sum, p) => sum + (Number(p?.orderqty) || 0), 0);
+      if (g.length < 2 && (!(prescribed > 0) || Number(g[0]?.orderqty) === qty)) continue; // one pack = the whole drug
+      const entry = out.find(o => o.drug === g[0])!;
       entry.drug = { ...g[0], mergedQty: true, orderqty: qty };
     }
     return out;

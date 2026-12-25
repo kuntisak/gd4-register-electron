@@ -106,6 +106,11 @@ export class RegisterQueueService {
     this.autoOn.set(on);
   }
 
+  /** Auto switched back on by the program, not by the operator: a printed sheet without a basket is still waited for. */
+  resumeAuto(): void {
+    this.autoOn.set(true);
+  }
+
   /** Printed today and still waiting for a basket: while there is one, nothing else is auto-printed. */
   private unpaired(): string[] {
     const sent = new Set([...this.log.printedToday(), ...this.inFlight]);
