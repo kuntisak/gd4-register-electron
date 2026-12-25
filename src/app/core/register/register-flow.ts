@@ -1022,10 +1022,23 @@ export class RegisterController {
     this.clearReprint();
   }
 
+  /**
+   * The lookup by id failed: today's rows of the prescription still cover every zone. Without them nothing is
+   * printed: a guide sheet must list every package row, and `rx` may only hold this computer's zone.
+   */
+  private async withAllRows(rx: any): Promise<any> {
+    const r = await firstValueFrom(this.deps.order.reprintRows({ _id_prescription: String(rx._id) }));
+    const rows: any[] = r?.status === 200 && Array.isArray(r.data) ? r.data.filter((x: any) => x?._id && String(x._id_prescription) === String(rx._id)) : [];
+    if (rows.length === 0 || rows.length < (rx.packagemaster?.length ?? 0)) {
+      throw new Error('ดึงรายการยาไม่ครบทุกโซน ยังไม่ได้พิมพ์ กรุณาลองใหม่');
+    }
+    return { ...rx, packagemaster: rows };
+  }
+
   private async printReprint(rx: any): Promise<void> {
     // The guide lists every zone's drugs: the copy found for this computer only holds its own zone's rows.
     const all = rx?._id ? await this.fetchFullPrescriptionById(String(rx._id)) : null;
-    const sheet = all ?? rx;
+    const sheet = all ?? (await this.withAllRows(rx));
     const out = await this.deps.print.printGuideSheet(sheet);
     if (!out?.success) throw new Error(out?.error || 'print failed'); // pending target kept for retry
     this.clearReprint();

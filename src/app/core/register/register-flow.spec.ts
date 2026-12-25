@@ -1,4 +1,4 @@
-import { of, throwError, Observable, Subject } from 'rxjs';
+import { map, of, throwError, Observable, Subject } from 'rxjs';
 import { RegisterFlow, RegisterController, RegisterDeps } from './register-flow';
 import { RegisterSaveError } from '../services/order.service';
 import { buildStickerContext } from '../print/print-context';
@@ -55,9 +55,11 @@ describe('RegisterFlow', () => {
 
 function fakes(over: Partial<Record<string, any>> = {}) {
   const calls: string[] = [];
-  const order = {
+  const order: any = {
     scanGuideSheet: vi.fn((code: string) => { calls.push('scan ' + code); return of({ status: 200, data: [structuredClone(RX)] }); }),
-    getPrescriptionById: vi.fn(() => of({ status: 200, data: { prescription: [] } })),
+    // Like the server: a prescription the zone lookup knows is also found by id.
+    getPrescriptionById: vi.fn((id: string) => order.scanGuideSheet(id, 'PC1').pipe(
+      map((r: any) => ({ status: 200, data: { prescription: r?.status === 200 ? r.data ?? [] : [] } })))),
     findBasket: vi.fn(() => { calls.push('findBasket'); return of({ status: 200, data: [BASKET] }); }),
     reprintRows: vi.fn(() => of({ status: 200, data: [] })),
     saveRegister: vi.fn(() => { calls.push('save'); return of({ status: 200 }); }),
@@ -1448,6 +1450,29 @@ describe('the paired banner is cleared after a reprint', () => {
 });
 
 describe('guide sheet reprint lists every zone', () => {
+  it('the rows of every zone cannot be read: nothing is printed or recorded', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const f = fakes({ order: { getPrescriptionById: vi.fn(() => of({ status: 400, data: 'x' })) } });
+    await f.c.scanGuide('rx1'); // only this computer's zone
+    await f.c.reprintGuide();
+    expect(f.print.printGuideSheet).not.toHaveBeenCalled();
+    expect(f.history.add).not.toHaveBeenCalled();
+    expect(f.toast.error).toHaveBeenCalledWith(expect.stringContaining('ไม่ครบทุกโซน'));
+    expect(f.c.busy).toBe(false);
+  });
+
+  it('the lookup by id fails: the rows of every zone still go on the sheet', async () => {
+    const rows = ['a', 'b', 'c'].map(_id => ({ _id, _id_prescription: 'rx1', prescriptionno: 'P1' }));
+    const f = fakes({ order: {
+      scanGuideSheet: vi.fn(() => of({ status: 200, data: [{ _id: 'rx1', prescriptionno: 'P1', packagemaster: [rows[0]] }] })),
+      reprintRows: vi.fn(() => of({ status: 200, data: rows })),
+      getPrescriptionById: vi.fn(() => of({ status: 400, data: 'x' })),
+    } });
+    await f.c.scanGuide('rx1');
+    await f.c.reprintGuide();
+    expect(f.print.printGuideSheet.mock.calls[0][0].packagemaster.map((p: any) => p._id)).toEqual(['a', 'b', 'c']);
+  });
+
   it('prints the all-zone prescription, not the own rows of this computer', async () => {
     const all = { _id: 'rx1', prescriptionno: 'P1', packagemaster: [{ _id: 'a' }, { _id: 'b' }, { _id: 'c' }] };
     const f = fakes();

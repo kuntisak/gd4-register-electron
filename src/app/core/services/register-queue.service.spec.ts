@@ -88,14 +88,31 @@ describe('RegisterQueueService', () => {
       { _id: 'rx1', qn: 'B 1', genorderdatetime: '2026-12-18T01:00:00Z' },
       { _id: 'pre1', qn: 'PRE 7', genorderdatetime: '2026-12-18T05:00:00Z' },
     ] }));
-    const full = { _id: 'pre1', qn: 'PRE 7', packagemaster: [] };
-    (order as any).scanGuideSheet = vi.fn(() => of({ status: 200, data: [full] }));
+    // Rows of every zone, one drug split into packs: all of them belong on the sheet, not only this computer's zone.
+    const full = { _id: 'pre1', qn: 'PRE 7', packagemaster: [
+      { _id: 'a', orderitemcode: '111', shelfzone: 'LED-Z3' },
+      { _id: 'b', orderitemcode: '111^30', shelfzone: 'SE-MED' },
+      { _id: 'c', orderitemcode: '222', shelfzone: 'LED-A1' },
+    ] };
+    (order as any).scanGuideSheet = vi.fn(() => of({ status: 200, data: [{ ...full, packagemaster: [full.packagemaster[0]] }] }));
+    (order as any).getPrescriptionById = vi.fn(() => of({ status: 200, data: { prescription: [full] } }));
     make();
     await svc.refresh(); await flush();
     expect(svc.head()?._id).toBe('pre1');
-    expect((order as any).scanGuideSheet).toHaveBeenCalledWith('pre1', 'PC1');
+    expect((order as any).getPrescriptionById).toHaveBeenCalledWith('pre1');
+    expect((order as any).scanGuideSheet).not.toHaveBeenCalled(); // it only returns this computer's zone
     expect(print.printGuideSheet).toHaveBeenCalledTimes(1);
     expect(print.printGuideSheet.mock.calls[0][0]).toBe(full);
+  });
+
+  it('prints the list row with every zone when the lookup by id fails', async () => {
+    const pre = { _id: 'pre1', qn: 'PRE 7', packagemaster: [{ _id: 'a', shelfzone: 'LED-Z3' }, { _id: 'b', shelfzone: 'SE-MED' }] };
+    (order as any).getDevices = vi.fn(() => of({ status: 200, data: [{ deviceCode: 'LED-Z3' }] }));
+    (order as any).getWaitingRx = vi.fn(() => of({ status: 200, data: [{ _id: 'rx1', qn: 'B 1' }, pre] }));
+    (order as any).getPrescriptionById = vi.fn(() => throwError(() => new Error('down')));
+    make();
+    await svc.refresh(); await flush();
+    expect(print.printGuideSheet.mock.calls[0][0].packagemaster).toHaveLength(2);
   });
 
   it('an empty list means 0 waiting even when countzone counts rows of other zones', async () => {
@@ -154,7 +171,7 @@ describe('RegisterQueueService', () => {
       (order as any).getDevices = vi.fn(() => of({ status: 200, data: [{ deviceCode: 'LED-Z3' }] }));
       (order as any).getWaitingRx = vi.fn(() => of({ status: 200, data: waiting }));
       order.getNextRegister = vi.fn(() => hit(waiting[0]));
-      (order as any).scanGuideSheet = vi.fn((id: string) => of({ status: 200, data: [waiting.find(r => r._id === id)] }));
+      (order as any).getPrescriptionById = vi.fn((id: string) => of({ status: 200, data: { prescription: [waiting.find(r => r._id === id)] } }));
     });
 
     const poll2 = async () => { await svc.refresh(); await flush(); };

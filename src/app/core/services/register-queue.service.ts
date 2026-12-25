@@ -185,7 +185,7 @@ export class RegisterQueueService {
         const cooling = [...this.printFailures].filter(([, f]) => now - f.at < Math.min((f.n - 1) * 30_000, 300_000)).map(([id]) => id);
         const pick = nextToPrint(chosen, new Set([...this.log.printedIds(), ...this.inFlight, ...cooling]));
         if (pick) {
-          const rx = await this.fullRx(pick, fetched, name, ms);
+          const rx = await this.fullRx(pick, fetched, ms);
           if (gen !== this.gen) return;
           this.enqueuePrint(rx);
         }
@@ -208,12 +208,15 @@ export class RegisterQueueService {
     }
   }
 
-  /** The prescription as the guide sheet needs it (this zone's rows): firstzone's own copy, else a lookup, else the list row. */
-  private async fullRx(pick: any, fetched: any | null, name: string, ms: number): Promise<any> {
+  /**
+   * The prescription as the guide sheet needs it: every package row of every zone. firstzone's own copy, else the
+   * lookup by id, else the list row (it has all rows too). Not scanGuideSheet: it only returns this computer's zone.
+   */
+  private async fullRx(pick: any, fetched: any | null, ms: number): Promise<any> {
     if (fetched && String(fetched._id) === String(pick._id)) return fetched;
     try {
-      const res = await firstValueFrom(this.order.scanGuideSheet(String(pick._id), name).pipe(timeout(ms)));
-      const rx = res?.status === 200 ? res.data?.[0] : null;
+      const res = await firstValueFrom(this.order.getPrescriptionById(String(pick._id)).pipe(timeout(ms)));
+      const rx = res?.status === 200 ? res.data?.prescription?.[0] ?? null : null;
       return rx?._id ? rx : pick;
     } catch {
       return pick;
